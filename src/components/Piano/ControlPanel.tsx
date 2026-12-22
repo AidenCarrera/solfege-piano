@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import React, { useEffect, useState } from "react";
+import { motion, AnimatePresence, preloadFeatures } from "motion/react";
 import {
   ChevronsUpDown,
   Ear,
@@ -52,6 +52,12 @@ function ControlPanelComponent({
   );
   const isShortScreen = useMediaQuery(SHORT_SCREEN_QUERY);
   const isCollapsed = collapseOverride ?? isShortScreen;
+
+  // Motion fetches its drag code on first use, which can lose the first effect
+  // reorder on a slow connection. A failed fetch is retried by the effect cards.
+  useEffect(() => {
+    preloadFeatures().catch(() => {});
+  }, []);
 
   return (
     <div className="glass-panel w-full max-w-5xl shrink-0 overflow-hidden rounded-2xl text-ui-fg">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Note } from "@/lib/note";
 import {
   IDLE_STATE,
@@ -175,17 +175,14 @@ export function useEarTraining(options: EarTrainingOptions) {
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  const keyFeedback = useMemo(() => {
-    const feedback = new Map<string, KeyFeedback>();
-    if (state.phase === "correct" && state.guess) {
-      feedback.set(state.guess, "correct");
-    } else if (state.phase === "wrong" && state.guess) {
-      feedback.set(state.guess, "wrong");
-    } else if (state.phase === "revealed" && state.target) {
-      feedback.set(state.target, "reveal");
-    }
-    return feedback;
-  }, [state.phase, state.guess, state.target]);
+  const keyFeedback = new Map<string, KeyFeedback>();
+  if (state.phase === "correct" && state.guess) {
+    keyFeedback.set(state.guess, "correct");
+  } else if (state.phase === "wrong" && state.guess) {
+    keyFeedback.set(state.guess, "wrong");
+  } else if (state.phase === "revealed" && state.target) {
+    keyFeedback.set(state.target, "reveal");
+  }
 
   return {
     state,

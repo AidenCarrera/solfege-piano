@@ -98,23 +98,13 @@ export function Piano() {
     () => generateNotes(startOctave, endOctave),
     [startOctave, endOctave],
   );
-  const notesByName = useMemo(
-    () => new Map(notes.map((note) => [note.name, note])),
-    [notes],
-  );
-  const notesByMidi = useMemo(
-    () => new Map(notes.map((note) => [note.midi, note])),
-    [notes],
-  );
-  const theoryByName = useMemo(
-    () =>
-      new Map(
-        notes.map((note) => [
-          note.name,
-          analyzeNote(note.midi, { tonic, scale, soundType }),
-        ]),
-      ),
-    [notes, tonic, scale, soundType],
+  const notesByName = new Map(notes.map((note) => [note.name, note]));
+  const notesByMidi = new Map(notes.map((note) => [note.midi, note]));
+  const theoryByName = new Map(
+    notes.map((note) => [
+      note.name,
+      analyzeNote(note.midi, { tonic, scale, soundType }),
+    ]),
   );
   const flats = prefersFlats(tonic, scale);
   const keyLabel = keyName(tonic, scale);
@@ -161,9 +151,8 @@ export function Piano() {
       );
   });
 
-  const candidates = useMemo(
-    () => notes.filter((note) => theoryByName.get(note.name)?.inScale),
-    [notes, theoryByName],
+  const candidates = notes.filter(
+    (note) => theoryByName.get(note.name)?.inScale,
   );
   const [playReference, setPlayReference] = useState(true);
   const {
@@ -223,142 +212,94 @@ export function Piano() {
     onSustain: setSustain,
   });
 
-  usePageInactive(
-    useCallback(() => {
-      stopAllNotes();
-      clearAllNotes();
-    }, [stopAllNotes, clearAllNotes]),
-  );
+  usePageInactive(() => {
+    stopAllNotes();
+    clearAllNotes();
+  });
 
-  const handleSoundTypeChange = useCallback(
-    (newSoundType: SoundType) => {
-      if (newSoundType === soundType) return;
-      resetPractice();
-      if (newSoundType === "Solfege") {
-        const [start, end] = SOLFEGE_OCTAVE_RANGE;
-        patchSettings({
-          soundType: newSoundType,
-          startOctave: start,
-          endOctave: end,
-        });
-        return;
-      }
-      updateSetting("soundType", newSoundType);
-    },
-    [soundType, resetPractice, patchSettings, updateSetting],
-  );
+  const handleSoundTypeChange = (newSoundType: SoundType) => {
+    if (newSoundType === soundType) return;
+    resetPractice();
+    if (newSoundType === "Solfege") {
+      const [start, end] = SOLFEGE_OCTAVE_RANGE;
+      patchSettings({
+        soundType: newSoundType,
+        startOctave: start,
+        endOctave: end,
+      });
+      return;
+    }
+    updateSetting("soundType", newSoundType);
+  };
 
-  const handleTonicChange = useCallback(
-    (value: number) => {
-      resetPractice();
-      updateSetting("tonic", value);
-    },
-    [resetPractice, updateSetting],
-  );
+  const handleTonicChange = (value: number) => {
+    resetPractice();
+    updateSetting("tonic", value);
+  };
 
-  const handleScaleChange = useCallback(
-    (value: ScaleId) => {
-      resetPractice();
-      updateSetting("scale", value);
-    },
-    [resetPractice, updateSetting],
-  );
+  const handleScaleChange = (value: ScaleId) => {
+    resetPractice();
+    updateSetting("scale", value);
+  };
 
-  const handleOctaveChange = useCallback(
-    (start: number, end: number) => {
-      if (start === startOctave && end === endOctave) return;
-      resetPractice();
-      // Refit after changing the number of keys.
-      patchSettings({ startOctave: start, endOctave: end, pianoScale: null });
-    },
-    [startOctave, endOctave, resetPractice, patchSettings],
-  );
+  const handleOctaveChange = (start: number, end: number) => {
+    if (start === startOctave && end === endOctave) return;
+    resetPractice();
+    // Refit after changing the number of keys.
+    patchSettings({ startOctave: start, endOctave: end, pianoScale: null });
+  };
 
   // A load failure still needs the display's Retry button.
   const showRail = displayEnabled || preloadError !== null;
 
-  const handleResetSettings = useCallback(() => {
+  const handleResetSettings = () => {
     resetPractice();
     resetSettings();
-  }, [resetPractice, resetSettings]);
+  };
 
-  const keys = useMemo(() => {
-    const naturalIndex = new Map<string, number>();
+  const naturalIndex = new Map(
     notes
       .filter((note) => !note.isSharp)
-      .forEach((note, index) => naturalIndex.set(note.name, index));
-
-    return notes.map((note) => {
-      const index = note.isSharp
-        ? naturalIndex.get(note.naturalName)
-        : undefined;
-      return {
-        note,
-        leftRem:
-          index === undefined
-            ? 0
-            : (index + 1) * PIANO_CONFIG.WHITE_KEY_WIDTH_REM,
-      };
-    });
-  }, [notes]);
-
-  const settingsTab = useMemo<SettingsTabProps>(
-    () => ({
-      settings,
-      updateSetting,
-      pianoScale,
-      autoScale,
-      onOctaveChange: handleOctaveChange,
-      midiSupported: midi.supported,
-      midiStatus: midi.status,
-      midiDevices: midi.devices,
-      onMidiConnect: midi.connect,
-    }),
-    [
-      settings,
-      updateSetting,
-      pianoScale,
-      autoScale,
-      handleOctaveChange,
-      midi.supported,
-      midi.status,
-      midi.devices,
-      midi.connect,
-    ],
+      .map((note, index) => [note.name, index]),
   );
+  const keys = notes.map((note) => {
+    const index = note.isSharp ? naturalIndex.get(note.naturalName) : undefined;
+    return {
+      note,
+      leftRem:
+        index === undefined
+          ? 0
+          : (index + 1) * PIANO_CONFIG.WHITE_KEY_WIDTH_REM,
+    };
+  });
 
-  const earTrainingTab = useMemo<EarTrainingTabProps>(
-    () => ({
-      practice,
-      ready: isReady,
-      keyLabel,
-      rangeLabel: `C${startOctave} and C${endOctave}`,
-      candidateCount: candidates.length,
-      soundType,
-      playReference,
-      setPlayReference,
-      onStart: startPractice,
-      onStop: stopPractice,
-      onReplay: replayPractice,
-      onReveal: revealPractice,
-      onNext: nextPractice,
-    }),
-    [
-      practice,
-      isReady,
-      keyLabel,
-      startOctave,
-      endOctave,
-      candidates.length,
-      soundType,
-      playReference,
-      startPractice,
-      stopPractice,
-      replayPractice,
-      revealPractice,
-      nextPractice,
-    ],
-  );
+  const settingsTab: SettingsTabProps = {
+    settings,
+    updateSetting,
+    pianoScale,
+    autoScale,
+    onOctaveChange: handleOctaveChange,
+    midiSupported: midi.supported,
+    midiStatus: midi.status,
+    midiDevices: midi.devices,
+    onMidiConnect: midi.connect,
+  };
+
+  const earTrainingTab: EarTrainingTabProps = {
+    practice,
+    ready: isReady,
+    keyLabel,
+    rangeLabel: `C${startOctave} and C${endOctave}`,
+    candidateCount: candidates.length,
+    soundType,
+    playReference,
+    setPlayReference,
+    onStart: startPractice,
+    onStop: stopPractice,
+    onReplay: replayPractice,
+    onReveal: revealPractice,
+    onNext: nextPractice,
+  };
 
   return (
     <>

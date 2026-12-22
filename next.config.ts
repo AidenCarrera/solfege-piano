@@ -35,6 +35,13 @@ const devOrigin = process.env.DEV_ORIGIN?.trim();
 const nextConfig: NextConfig = {
   allowedDevOrigins: devOrigin ? [devOrigin] : [],
   poweredByHeader: false,
+  reactCompiler: {
+    environment: {
+      // Audio effects rely on the remaining useMemo and useCallback calls: a new
+      // identity would reload samples or cut off notes. The default can vary.
+      enablePreserveExistingMemoizationGuarantees: true,
+    },
+  },
   typedRoutes: true,
   async headers() {
     return [
