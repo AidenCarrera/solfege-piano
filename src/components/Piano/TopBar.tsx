@@ -1,16 +1,15 @@
-"use client";
-
-import React from "react";
 import { Maximize2, MicVocal, Minimize2, Piano } from "lucide-react";
-import type { SoundType } from "@/lib/config";
+import { useFullscreen } from "@/hooks/useFullscreen";
+import { SOLFEGE_OCTAVE_RANGE } from "@/lib/config";
+import type { PianoSettings } from "@/lib/settings";
 import {
   PITCH_CLASSES,
   SCALES,
   SCALE_IDS,
   tonicName,
   type ScaleId,
+  type TheoryContext,
 } from "@/lib/theory";
-import { useFullscreen } from "@/hooks/useFullscreen";
 import { IconButton, Segmented } from "@/components/ui/controls";
 import { HelpDialog } from "./HelpDialog";
 
@@ -61,29 +60,16 @@ const SOUND_SEGMENTS = [
   },
 ] as const;
 
-export interface TopBarProps {
-  tonic: number;
-  scale: ScaleId;
-  soundType: SoundType;
-  onTonicChange: (tonic: number) => void;
-  onScaleChange: (scale: ScaleId) => void;
-  onSoundTypeChange: (soundType: SoundType) => void;
+interface TopBarProps {
+  context: TheoryContext;
+  onChange: (patch: Partial<PianoSettings>) => void;
   midiDevices: readonly string[];
 }
 
-function TopBarComponent({
-  tonic,
-  scale,
-  soundType,
-  onTonicChange,
-  onScaleChange,
-  onSoundTypeChange,
-  midiDevices,
-}: TopBarProps) {
+export function TopBar({ context, onChange, midiDevices }: TopBarProps) {
+  const { tonic, scale, soundType } = context;
   const fullscreen = useFullscreen();
-  // The Solfege voice is recorded in C.
   const keyLocked = soundType === "Solfege";
-  const displayedTonic = keyLocked ? 0 : tonic;
 
   return (
     <header className="flex w-full max-w-5xl flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
@@ -107,9 +93,9 @@ function TopBarComponent({
           </span>
           <select
             aria-label="Key (the note that is Do)"
-            value={displayedTonic}
+            value={tonic}
             disabled={keyLocked}
-            onChange={(e) => onTonicChange(Number(e.target.value))}
+            onChange={(e) => onChange({ tonic: Number(e.target.value) })}
             className="h-full border-0 bg-transparent text-sm font-semibold hover:bg-transparent"
           >
             {PITCH_CLASSES.map((pitchClass) => (
@@ -122,7 +108,7 @@ function TopBarComponent({
           <select
             aria-label="Scale"
             value={scale}
-            onChange={(e) => onScaleChange(e.target.value as ScaleId)}
+            onChange={(e) => onChange({ scale: e.target.value as ScaleId })}
             className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm font-medium hover:bg-transparent sm:max-w-40"
           >
             {SCALE_IDS.map((id) => (
@@ -137,7 +123,13 @@ function TopBarComponent({
           label="Sound"
           options={SOUND_SEGMENTS}
           value={soundType}
-          onChange={onSoundTypeChange}
+          onChange={(next) =>
+            onChange(
+              next === "Solfege"
+                ? { soundType: next, ...SOLFEGE_OCTAVE_RANGE }
+                : { soundType: next },
+            )
+          }
         />
 
         {midiDevices.length > 0 && (
@@ -152,7 +144,7 @@ function TopBarComponent({
       </div>
 
       <div className="flex items-center">
-        <HelpDialog context={{ tonic: displayedTonic, scale, soundType }} />
+        <HelpDialog context={context} />
         {fullscreen.supported && (
           <IconButton
             label={fullscreen.isFullscreen ? "Exit full screen" : "Full screen"}
@@ -169,5 +161,3 @@ function TopBarComponent({
     </header>
   );
 }
-
-export const TopBar = React.memo(TopBarComponent);

@@ -1,16 +1,11 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
-    },
-  },
+  resolve: { tsconfigPaths: true },
   test: {
     environment: "jsdom",
+    // Lets Testing Library unmount each test's tree, along with its listeners.
     globals: true,
-    setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },
 });

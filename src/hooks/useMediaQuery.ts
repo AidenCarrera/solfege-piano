@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useSyncExternalStore } from "react";
 
 // useSyncExternalStore keeps the server fallback hydration-safe.

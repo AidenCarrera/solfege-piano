@@ -1,39 +1,28 @@
-"use client";
-import React from "react";
+import { memo, type CSSProperties } from "react";
+import type { KeyFeedback } from "@/lib/earTraining";
 import type { Note } from "@/lib/note";
 import type { NoteTheory } from "@/lib/theory";
-import type { KeyFeedback } from "./hooks/useEarTraining";
 
-type PianoKeyProps = {
+interface PianoKeyProps {
   note: Note;
   theory: NoteTheory;
   isActive: boolean;
-  leftRem: number;
-  onMouseDown: (noteName: string) => void;
-  onMouseEnter: (noteName: string) => void;
-  onMouseUp: () => void;
   showShortcut: boolean;
   showSolfege: boolean;
   showNoteName: boolean;
   /** Mark every scale tone, not just Do. */
   showScale: boolean;
-  feedback?: KeyFeedback;
+  feedback: KeyFeedback["kind"] | undefined;
   /** Changes per answer so the same feedback can replay. */
-  feedbackToken?: number;
-};
+  feedbackToken: number | undefined;
+}
 
-const BASE_WHITE = "piano-key piano-key-white relative h-64 w-16";
-const BASE_BLACK =
-  "piano-key piano-key-black absolute -top-px z-20 -mx-5 h-40 w-10";
-
-function PianoKeyComponent({
+// The compiler caches the list of keys as a whole, so without memo every note
+// would re-render every key.
+export const PianoKey = memo(function PianoKey({
   note,
   theory,
   isActive,
-  leftRem,
-  onMouseDown,
-  onMouseEnter,
-  onMouseUp,
   showShortcut,
   showSolfege,
   showNoteName,
@@ -43,38 +32,32 @@ function PianoKeyComponent({
 }: PianoKeyProps) {
   const black = note.isSharp;
   const showDot =
-    theory.colored && (theory.isTonic || (showScale && theory.inScale));
+    theory.color && (theory.isTonic || (showScale && theory.inScale));
   // Only Cs carry the octave, like the labels on a real keyboard.
   const noteName = theory.letter === "C" ? theory.displayName : theory.letter;
   const dim = showScale && !theory.inScale;
+  const shortcuts = note.shortcuts.map((key) => key.toUpperCase()).join(" or ");
 
   return (
     <button
       type="button"
-      onMouseDown={(e) => {
-        e.preventDefault();
-        onMouseDown(note.name);
-      }}
-      onMouseEnter={() => onMouseEnter(note.name)}
-      onMouseUp={onMouseUp}
-      onBlur={onMouseUp}
-      className={`${black ? BASE_BLACK : BASE_WHITE} ${isActive ? "is-active" : ""} transform-gpu`}
+      className={`piano-key relative transform-gpu ${
+        black
+          ? // Negative margins cancel the width, centering the key on a gap.
+            "piano-key-black -top-px z-20 -mx-5 h-40 w-10"
+          : "piano-key-white h-64 w-16"
+      } ${isActive ? "is-active" : ""}`}
       style={
         {
           "--deg-h": theory.hue,
-          "--deg-tint": theory.colored ? 1 : 0,
-          ...(black ? { left: `${leftRem}rem` } : {}),
-        } as React.CSSProperties
+          "--deg-tint": theory.color ? 1 : 0,
+        } as CSSProperties
       }
       data-note-name={note.name}
       // Keyboard shortcuts avoid a tab stop for every piano key.
       tabIndex={-1}
       aria-label={`${note.spokenName}, ${theory.syllable}${
-        note.shortcuts.length > 0
-          ? `, shortcuts ${note.shortcuts
-              .map((shortcut) => shortcut.toUpperCase())
-              .join(" or ")}`
-          : ""
+        shortcuts && `, shortcuts ${shortcuts}`
       }`}
       aria-pressed={isActive}
     >
@@ -114,7 +97,7 @@ function PianoKeyComponent({
             className={`shortcut-cap mt-0.5 border ${
               black
                 ? "border-white/15 text-white/60"
-                : "border-zinc-300 bg-black/[0.03] text-zinc-500"
+                : "border-zinc-300 bg-black/3 text-zinc-500"
             }`}
           >
             {note.shortcut.toUpperCase()}
@@ -124,13 +107,11 @@ function PianoKeyComponent({
 
       {feedback && (
         <span
-          key={`${feedback}-${feedbackToken ?? 0}`}
+          key={`${feedback}-${feedbackToken}`}
           aria-hidden="true"
           className={`key-flash key-flash-${feedback}`}
         />
       )}
     </button>
   );
-}
-
-export const PianoKey = React.memo(PianoKeyComponent);
+});

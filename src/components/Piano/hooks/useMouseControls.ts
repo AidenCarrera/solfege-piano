@@ -1,71 +1,53 @@
-"use client";
-
-import { useRef, useCallback, useEffect } from "react";
-import type { NoteHandlers } from "@/lib/note";
-import { blurFocusedControl } from "@/lib/keyboard";
+import { useEffect, useEffectEvent, useRef, type MouseEvent } from "react";
+import { blurFocusedControl, noteNameOf } from "@/lib/keyboard";
 import { usePageInactive } from "./usePageInactive";
 
+/**
+ * Plays notes from the mouse, including glissandos across held keys.
+ * Returns handlers for the element that contains the keys.
+ */
 export function useMouseControls(
-  handlers: NoteHandlers,
-  clearAllNotes: () => void,
+  pressNote: (noteName: string) => void,
+  releaseNote: (noteName: string) => void,
 ) {
-  const { playNote, stopNote, activateNote, deactivateNote } = handlers;
   const isMouseDown = useRef(false);
   const currentNote = useRef<string | null>(null);
 
-  const releaseCurrentNote = useCallback(() => {
-    if (!currentNote.current) return;
-    stopNote(currentNote.current);
-    deactivateNote(currentNote.current);
+  const releaseCurrentNote = () => {
+    if (currentNote.current) releaseNote(currentNote.current);
     currentNote.current = null;
-  }, [stopNote, deactivateNote]);
+  };
 
-  const triggerNote = useCallback(
-    (name: string) => {
-      if (currentNote.current === name) return;
-      releaseCurrentNote();
-
-      currentNote.current = name;
-      playNote(name);
-      activateNote(name);
-    },
-    [playNote, activateNote, releaseCurrentNote],
-  );
-
-  const handleMouseDown = useCallback(
-    (name: string) => {
-      blurFocusedControl();
-      isMouseDown.current = true;
-      triggerNote(name);
-    },
-    [triggerNote],
-  );
-
-  const handleMouseEnter = useCallback(
-    (name: string) => {
-      if (!isMouseDown.current) return;
-      triggerNote(name);
-    },
-    [triggerNote],
-  );
-
-  const handleMouseUp = useCallback(() => {
-    releaseCurrentNote();
+  const releaseMouse = () => {
     isMouseDown.current = false;
-  }, [releaseCurrentNote]);
-
-  const releaseMouse = useCallback(() => {
     releaseCurrentNote();
-    isMouseDown.current = false;
-    clearAllNotes();
-  }, [releaseCurrentNote, clearAllNotes]);
+  };
 
+  const onMouseOver = (e: MouseEvent) => {
+    const noteName = noteNameOf(e.target);
+    if (!isMouseDown.current || !noteName) return;
+    if (noteName === currentNote.current) return;
+
+    releaseCurrentNote();
+    pressNote(noteName);
+    currentNote.current = noteName;
+  };
+
+  const onMouseDown = (e: MouseEvent) => {
+    isMouseDown.current = true;
+    onMouseOver(e);
+    e.preventDefault();
+    blurFocusedControl();
+  };
+
+  // On window, so letting go outside the keyboard also ends the note.
+  const handleMouseUp = useEffectEvent(releaseMouse);
   useEffect(() => {
-    window.addEventListener("mouseup", releaseMouse);
-    return () => window.removeEventListener("mouseup", releaseMouse);
-  }, [releaseMouse]);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => window.removeEventListener("mouseup", handleMouseUp);
+  }, []);
 
   usePageInactive(releaseMouse);
 
-  return { handleMouseDown, handleMouseEnter, handleMouseUp };
+  return { onMouseDown, onMouseOver };
 }

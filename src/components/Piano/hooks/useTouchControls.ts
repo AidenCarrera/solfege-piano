@@ -1,124 +1,84 @@
-"use client";
-import { useCallback, useEffect, useRef } from "react";
-import type { NoteHandlers } from "@/lib/note";
-import { blurFocusedControl } from "@/lib/keyboard";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { blurFocusedControl, noteNameOf } from "@/lib/keyboard";
 
-const noteNameOf = (element: Element | null | undefined) =>
-  element?.closest<HTMLElement>("[data-note-name]")?.dataset.noteName;
-
-export function useTouchControls(handlers: NoteHandlers) {
-  const activeTouches = useRef<Map<number, string>>(new Map());
+/** Plays notes from every finger touching the keyboard element. */
+export function useTouchControls(
+  pressNote: (noteName: string) => void,
+  releaseNote: (noteName: string) => void,
+) {
   const keyboardRef = useRef<HTMLDivElement>(null);
+  const activeTouches = useRef(new Map<number, string>());
 
-  // Keep listeners stable while callbacks change.
-  const latest = useRef(handlers);
-  useEffect(() => {
-    latest.current = handlers;
-  });
-
-  const releaseTouch = useCallback((touchId: number) => {
+  const releaseTouch = (touchId: number) => {
     const noteName = activeTouches.current.get(touchId);
     if (!noteName) return;
 
     activeTouches.current.delete(touchId);
-
     // A note ends only after every finger leaves it.
-    const stillHeld = Array.from(activeTouches.current.values()).includes(
-      noteName,
-    );
-    if (stillHeld) return;
+    const stillHeld = [...activeTouches.current.values()].includes(noteName);
+    if (!stillHeld) releaseNote(noteName);
+  };
 
-    latest.current.stopNote(noteName);
-    latest.current.deactivateNote(noteName);
-  }, []);
+  const pressTouch = (touchId: number, noteName: string) => {
+    releaseTouch(touchId);
+    activeTouches.current.set(touchId, noteName);
+    pressNote(noteName);
+  };
 
-  const triggerNote = useCallback(
-    (noteName: string, touchId: number) => {
-      const currentNote = activeTouches.current.get(touchId);
+  const handleTouchStart = useEffectEvent((e: TouchEvent) => {
+    let startedNote = false;
+    for (const touch of Array.from(e.changedTouches)) {
+      const noteName = noteNameOf(touch.target);
+      if (!noteName) continue;
+      pressTouch(touch.identifier, noteName);
+      startedNote = true;
+    }
+    if (!startedNote) return;
 
-      if (currentNote && currentNote !== noteName) {
-        releaseTouch(touchId);
-      }
-
-      activeTouches.current.set(touchId, noteName);
-      latest.current.playNote(noteName);
-      latest.current.activateNote(noteName);
-    },
-    [releaseTouch],
-  );
-
-  const handleTouchStart = useCallback(
-    (e: TouchEvent) => {
-      const started = Array.from(e.changedTouches).filter((touch) => {
-        const noteName = noteNameOf(touch.target as Element | null);
-        if (!noteName) return false;
-        triggerNote(noteName, touch.identifier);
-        return true;
-      });
-      if (started.length === 0) return;
-
-      // Prevent the browser from replaying the touch as a mouse press.
-      e.preventDefault();
-      blurFocusedControl();
-    },
-    [triggerNote],
-  );
+    // Prevent the browser from replaying the touch as a mouse press.
+    e.preventDefault();
+    blurFocusedControl();
+  });
 
   // Touch targets do not update during a drag, so hit-test the current point.
-  const handleTouchMove = useCallback(
-    (e: TouchEvent) => {
-      if (activeTouches.current.size === 0) return;
-      e.preventDefault();
+  const handleTouchMove = useEffectEvent((e: TouchEvent) => {
+    if (activeTouches.current.size === 0) return;
+    e.preventDefault();
 
-      Array.from(e.touches).forEach((touch) => {
-        const newNoteName = noteNameOf(
-          document.elementFromPoint(touch.clientX, touch.clientY),
-        );
-        if (!newNoteName) return;
+    for (const { identifier, clientX, clientY } of Array.from(e.touches)) {
+      const noteName = noteNameOf(document.elementFromPoint(clientX, clientY));
+      if (!noteName) continue;
+      if (activeTouches.current.get(identifier) === noteName) continue;
+      pressTouch(identifier, noteName);
+    }
+  });
 
-        if (activeTouches.current.get(touch.identifier) === newNoteName) return;
-        triggerNote(newNoteName, touch.identifier);
-      });
-    },
-    [triggerNote],
-  );
+  const handleTouchEnd = useEffectEvent((e: TouchEvent) => {
+    Array.from(e.changedTouches).forEach((touch) => {
+      releaseTouch(touch.identifier);
+    });
+  });
 
-  const handleTouchEnd = useCallback(
-    (e: TouchEvent) => {
-      Array.from(e.changedTouches).forEach((touch) => {
-        releaseTouch(touch.identifier);
-      });
-    },
-    [releaseTouch],
-  );
+  const releaseAllTouches = useEffectEvent(() => {
+    [...activeTouches.current.keys()].forEach(releaseTouch);
+  });
 
-  // Native listeners allow preventDefault on touch movement.
   useEffect(() => {
     const keyboard = keyboardRef.current;
     if (!keyboard) return;
 
-    keyboard.addEventListener("touchstart", handleTouchStart, {
-      passive: false,
-    });
-    keyboard.addEventListener("touchmove", handleTouchMove, { passive: false });
+    // Only non-passive native listeners may call preventDefault.
+    const options = { passive: false };
+    keyboard.addEventListener("touchstart", handleTouchStart, options);
+    keyboard.addEventListener("touchmove", handleTouchMove, options);
     keyboard.addEventListener("touchend", handleTouchEnd);
     keyboard.addEventListener("touchcancel", handleTouchEnd);
-
     return () => {
       keyboard.removeEventListener("touchstart", handleTouchStart);
       keyboard.removeEventListener("touchmove", handleTouchMove);
       keyboard.removeEventListener("touchend", handleTouchEnd);
       keyboard.removeEventListener("touchcancel", handleTouchEnd);
-    };
-  }, [handleTouchStart, handleTouchMove, handleTouchEnd]);
-
-  useEffect(() => {
-    const heldTouches = activeTouches.current;
-    return () => {
-      new Set(heldTouches.values()).forEach((noteName) =>
-        latest.current.stopNote(noteName),
-      );
-      heldTouches.clear();
+      releaseAllTouches();
     };
   }, []);
 

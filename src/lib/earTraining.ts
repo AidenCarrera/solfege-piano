@@ -1,15 +1,6 @@
 import { mod12 } from "./theory";
 
-export type EarTrainingPhase =
-  | "idle"
-  | "ready"
-  | "prompting"
-  | "awaiting"
-  | "wrong"
-  | "correct"
-  | "revealed";
-
-export interface EarTrainingStats {
+interface EarTrainingStats {
   /** Rounds that ended by answering, revealing, or skipping. */
   rounds: number;
   /** Rounds answered correctly without a wrong guess. */
@@ -19,7 +10,14 @@ export interface EarTrainingStats {
 }
 
 export interface EarTrainingState {
-  phase: EarTrainingPhase;
+  phase:
+    | "idle"
+    | "ready"
+    | "prompting"
+    | "awaiting"
+    | "wrong"
+    | "correct"
+    | "revealed";
   target: string | null;
   /** The most recent answer, used for key feedback. */
   guess: string | null;
@@ -29,25 +27,14 @@ export interface EarTrainingState {
   stats: EarTrainingStats;
 }
 
-export const EMPTY_STATS: EarTrainingStats = {
-  rounds: 0,
-  firstTry: 0,
-  streak: 0,
-  best: 0,
-};
-
 export const IDLE_STATE: EarTrainingState = {
   phase: "idle",
   target: null,
   guess: null,
   attempt: 0,
   missed: false,
-  stats: EMPTY_STATS,
+  stats: { rounds: 0, firstTry: 0, streak: 0, best: 0 },
 };
-
-export function isActive(state: EarTrainingState): boolean {
-  return state.phase !== "idle";
-}
 
 /** A round is open while its answer has not been given or revealed. */
 export function isRoundOpen(state: EarTrainingState): boolean {
@@ -59,18 +46,14 @@ export function isRoundOpen(state: EarTrainingState): boolean {
   );
 }
 
-export function pickTarget<T>(
-  candidates: readonly T[],
-  previous: T | null,
-  random: () => number = Math.random,
-): T | null {
-  if (candidates.length === 0) return null;
+export function pickTarget(
+  candidates: readonly string[],
+  previous: string | null,
+): string | null {
   // Avoid asking the same note twice in a row when there is a choice.
-  const pool =
-    candidates.length > 1 && previous !== null
-      ? candidates.filter((candidate) => candidate !== previous)
-      : candidates;
-  return pool[Math.floor(random() * pool.length)] ?? null;
+  const others = candidates.filter((candidate) => candidate !== previous);
+  const pool = others.length > 0 ? others : candidates;
+  return pool[Math.floor(Math.random() * pool.length)] ?? null;
 }
 
 export function beginRound(
@@ -136,4 +119,21 @@ export function reveal(state: EarTrainingState): EarTrainingState {
     guess: null,
     stats: { ...state.stats, rounds: state.stats.rounds + 1, streak: 0 },
   };
+}
+
+export interface KeyFeedback {
+  noteName: string;
+  kind: "correct" | "wrong" | "reveal";
+}
+
+/** The key to flash for the latest answer or reveal. */
+export function keyFeedback(state: EarTrainingState): KeyFeedback | null {
+  const { phase, guess, target } = state;
+  if (phase === "revealed" && target) {
+    return { noteName: target, kind: "reveal" };
+  }
+  if ((phase === "correct" || phase === "wrong") && guess) {
+    return { noteName: guess, kind: phase };
+  }
+  return null;
 }

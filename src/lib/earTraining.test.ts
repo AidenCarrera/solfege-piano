@@ -4,6 +4,7 @@ import {
   answer,
   beginRound,
   isRoundOpen,
+  keyFeedback,
   pickTarget,
   reveal,
   type EarTrainingState,
@@ -21,7 +22,7 @@ describe("pickTarget", () => {
   it("never repeats the previous target when another is available", () => {
     const candidates = ["C3", "D3"];
     for (let i = 0; i < 20; i++) {
-      expect(pickTarget(candidates, "C3", Math.random)).toBe("D3");
+      expect(pickTarget(candidates, "C3")).toBe("D3");
     }
   });
 
@@ -81,5 +82,21 @@ describe("ear training rounds", () => {
 
   it("ignores answers when no round is open", () => {
     expect(answer(IDLE_STATE, "G3", G3, G3)).toBe(IDLE_STATE);
+  });
+});
+
+it("flashes the answered key, or the target once it is revealed", () => {
+  expect(keyFeedback(started())).toBeNull();
+  expect(keyFeedback(answer(started(), "A3", A3, G3))).toEqual({
+    noteName: "A3",
+    kind: "wrong",
+  });
+  expect(keyFeedback(answer(started(), "G4", G4, G3))).toEqual({
+    noteName: "G4",
+    kind: "correct",
+  });
+  expect(keyFeedback(reveal(started()))).toEqual({
+    noteName: "G3",
+    kind: "reveal",
   });
 });

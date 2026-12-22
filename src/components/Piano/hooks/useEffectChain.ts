@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import type * as ToneType from "tone";
 import type { EffectNode, EffectNodeOf, EffectType } from "@/lib/effects";
@@ -8,6 +6,8 @@ import {
   type EffectAdapter,
   type EffectBuilder,
 } from "@/lib/audio/effectSpecs";
+import type { EffectBuildContext } from "@/lib/audio/nodes";
+import type { ToneEngine } from "./useToneEngine";
 
 interface ActiveEffect {
   mode: string;
@@ -17,8 +17,7 @@ interface ActiveEffect {
 function reconcileNode<T extends EffectType>(
   node: EffectNodeOf<T>,
   existing: ActiveEffect | undefined,
-  Tone: typeof ToneType,
-  nativeContext: AudioContext,
+  context: EffectBuildContext,
 ): ActiveEffect | null {
   if (existing && existing.mode === node.params.mode) {
     existing.adapter.update(node.params);
@@ -34,41 +33,34 @@ function reconcileNode<T extends EffectType>(
   const builder = builders[node.params.mode];
   if (!builder) return null;
 
-  if (builder.requiresRunningContext && Tone.getContext().state !== "running") {
-    return null;
-  }
+  const isRunning = context.Tone.getContext().state === "running";
+  if (builder.requiresRunningContext && !isRunning) return null;
 
   return {
     mode: node.params.mode,
-    adapter: builder.create({ Tone, nativeContext }, node.params),
+    adapter: builder.create(context, node.params),
   };
 }
 
-// Reconcile when the source ref changes or the audio context unlocks.
+/** Routes the source through the enabled effects and on to the engine output. */
 export function useEffectChain(
-  Tone: typeof ToneType | null,
-  source: React.RefObject<ToneType.ToneAudioNode | null>,
-  /** Any value that changes when `source` is rebuilt, so routing is redone. */
-  sourceRevision: object | null,
+  engine: ToneEngine | null,
+  source: ToneType.ToneAudioNode | null,
   effectChain: EffectNode[],
-  limiterRef: React.RefObject<ToneType.Limiter | null>,
+  // Effects that need a running context are built once this changes.
   contextState: AudioContextState,
 ) {
   const activeEffectsRef = useRef<Map<string, ActiveEffect>>(new Map());
 
   useEffect(() => {
-    const sourceNode = source.current;
-    if (!Tone || !sourceNode) return;
+    if (!engine || !source) return;
+    const { Tone, output } = engine;
     const nativeContext = Tone.getContext().rawContext as AudioContext;
 
     const nextActive = new Map<string, ActiveEffect>();
     effectChain.forEach((node) => {
-      const effect = reconcileNode(
-        node,
-        activeEffectsRef.current.get(node.id),
-        Tone,
-        nativeContext,
-      );
+      const existing = activeEffectsRef.current.get(node.id);
+      const effect = reconcileNode(node, existing, { Tone, nativeContext });
       if (effect) nextActive.set(node.id, effect);
     });
 
@@ -77,22 +69,18 @@ export function useEffectChain(
     });
     activeEffectsRef.current = nextActive;
 
-    sourceNode.disconnect();
+    source.disconnect();
     nextActive.forEach(({ adapter }) => adapter.output.disconnect());
 
-    let currentOutput: ToneType.OutputNode = sourceNode;
+    let currentOutput: ToneType.OutputNode = source;
     effectChain.forEach((node) => {
       const effect = node.enabled ? nextActive.get(node.id) : undefined;
       if (!effect) return;
       Tone.connect(currentOutput, effect.adapter.input);
       currentOutput = effect.adapter.output;
     });
-
-    Tone.connect(
-      currentOutput,
-      limiterRef.current ?? nativeContext.destination,
-    );
-  }, [Tone, source, sourceRevision, effectChain, limiterRef, contextState]);
+    Tone.connect(currentOutput, output);
+  }, [engine, source, effectChain, contextState]);
 
   useEffect(
     () => () => {

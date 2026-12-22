@@ -1,5 +1,5 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToneEngine } from "./useToneEngine";
 
 const mocks = vi.hoisted(() => {
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
     start: vi.fn(async () => {
       contextState.value = "running";
     }),
-    primedSource: { connect: vi.fn(), start: vi.fn(), buffer: null },
+    warmUpSource: { connect: vi.fn(), start: vi.fn(), buffer: null },
   };
 });
 
@@ -18,7 +18,7 @@ vi.mock("tone", () => {
     sampleRate: 44100,
     destination: {},
     createBuffer: vi.fn(() => ({})),
-    createBufferSource: vi.fn(() => mocks.primedSource),
+    createBufferSource: vi.fn(() => mocks.warmUpSource),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     get state() {
@@ -36,7 +36,6 @@ vi.mock("tone", () => {
   return {
     getContext: () => context,
     getTransport: vi.fn(),
-    gainToDb: (value: number) => value,
     start: mocks.start,
     Limiter: class {
       connect = vi.fn();
@@ -45,38 +44,33 @@ vi.mock("tone", () => {
   };
 });
 
-function Probe({ enabled }: { enabled: boolean }) {
-  useToneEngine(enabled);
-  return null;
-}
-
 describe("useToneEngine", () => {
   beforeEach(() => {
     mocks.contextState.value = "suspended";
     mocks.start.mockClear();
-    mocks.primedSource.start.mockClear();
+    mocks.warmUpSource.start.mockClear();
   });
+  afterEach(() => vi.useRealTimers());
 
-  it("leaves the context alone until the user has interacted", async () => {
-    render(<Probe enabled />);
+  it("loads on its own but stays silent until the user interacts", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useToneEngine());
+    expect(result.current.isStarted).toBe(false);
 
-    await waitFor(() => expect(mocks.start).not.toHaveBeenCalled());
-  });
+    act(() => vi.advanceTimersByTime(1500));
+    vi.useRealTimers();
 
-  it("unlocks with no second gesture when the engine loads after the click", async () => {
-    const view = render(<Probe enabled={false} />);
-    fireEvent.pointerDown(window);
+    await waitFor(() => expect(result.current.engine).not.toBeNull());
     expect(mocks.start).not.toHaveBeenCalled();
+  });
 
-    view.rerender(<Probe enabled />);
+  it("loads and unlocks from a single gesture", async () => {
+    renderHook(() => useToneEngine());
+
+    fireEvent.pointerDown(window);
 
     await waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
-  });
-
-  it("starts the output device before the first note is triggered", async () => {
-    render(<Probe enabled />);
-    fireEvent.pointerDown(window);
-
-    await waitFor(() => expect(mocks.primedSource.start).toHaveBeenCalled());
+    // Starting the output device early keeps its latency off the first note.
+    await waitFor(() => expect(mocks.warmUpSource.start).toHaveBeenCalled());
   });
 });

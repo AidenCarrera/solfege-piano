@@ -1,36 +1,37 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { generateNotes } from "@/lib/noteGenerator";
+import { generateNotes } from "@/lib/note";
 import { useEarTraining } from "./useEarTraining";
 
 const notes = generateNotes(3, 4);
-const byName = (name: string) => notes.find((note) => note.name === name)!;
 
-function setup({ candidates = [byName("E3")], playReference = true } = {}) {
+function setup() {
   const playNote = vi.fn();
   const releaseNotes = vi.fn();
-  const view = renderHook(() =>
-    useEarTraining({
-      candidates,
-      notes,
-      tonic: 0,
-      playReference,
-      playNote,
-      releaseNotes,
-    }),
+  const { result } = renderHook(() =>
+    useEarTraining({ notes, tonic: 0, scale: "major", playNote, releaseNotes }),
   );
-  return { ...view, playNote, releaseNotes };
+  return { result, playNote, releaseNotes };
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Picks the third of the eight C major notes, E3.
+  vi.spyOn(Math, "random").mockReturnValue(0.3);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("useEarTraining", () => {
+  it("only asks for notes in the scale", () => {
+    const { result } = setup();
+
+    expect(result.current.candidateCount).toBe(8);
+  });
+
   it("plays Do before the mystery note, then waits for an answer", () => {
     const { result, playNote, releaseNotes } = setup();
 
@@ -48,8 +49,9 @@ describe("useEarTraining", () => {
   });
 
   it("skips the reference when asked to", () => {
-    const { result, playNote } = setup({ playReference: false });
+    const { result, playNote } = setup();
 
+    act(() => result.current.setPlayReference(false));
     act(() => result.current.start());
     act(() => vi.runAllTimers());
 
@@ -57,42 +59,29 @@ describe("useEarTraining", () => {
   });
 
   it("marks a wrong key, then moves on after a right one", () => {
-    const { result, playNote } = setup({
-      candidates: [byName("E3"), byName("G3")],
-    });
-    act(() => result.current.start());
-    act(() => vi.runAllTimers());
-    const target = result.current.state.target!;
-    const wrong = target === "E3" ? "F3" : "A3";
-
-    act(() => result.current.handleNote(wrong));
-    expect(result.current.state.phase).toBe("wrong");
-    expect(result.current.keyFeedback.get(wrong)).toBe("wrong");
-
-    act(() => result.current.handleNote(target));
-    expect(result.current.state.phase).toBe("correct");
-    expect(result.current.keyFeedback.get(target)).toBe("correct");
-
-    playNote.mockClear();
-    act(() => vi.advanceTimersByTime(1200));
-    expect(result.current.state.phase).toBe("prompting");
-    expect(result.current.state.target).not.toBe(target);
-  });
-
-  it("highlights the answer on reveal", () => {
     const { result } = setup();
     act(() => result.current.start());
-    act(() => result.current.reveal());
+    act(() => vi.runAllTimers());
 
-    expect(result.current.state.phase).toBe("revealed");
-    expect(result.current.keyFeedback.get("E3")).toBe("reveal");
+    act(() => result.current.handleNote("F3"));
+    expect(result.current.state).toMatchObject({ phase: "wrong", guess: "F3" });
+
+    act(() => result.current.handleNote("E3"));
+    expect(result.current.state).toMatchObject({
+      phase: "correct",
+      guess: "E3",
+    });
+
+    act(() => vi.advanceTimersByTime(1200));
+    expect(result.current.state.phase).toBe("prompting");
+    expect(result.current.state.target).not.toBe("E3");
   });
 
-  it("stops pending prompts when stopped or reset", () => {
+  it("stops pending prompts when paused or stopped", () => {
     const { result, playNote } = setup();
 
     act(() => result.current.start());
-    act(() => result.current.reset());
+    act(() => result.current.pause());
     act(() => vi.runAllTimers());
     expect(playNote).not.toHaveBeenCalled();
     expect(result.current.state).toMatchObject({

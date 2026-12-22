@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  EFFECT_PRESETS,
-  type EffectType,
-  type EffectParams,
-} from "@/lib/effects";
+import { EFFECT_PRESETS, type EffectType } from "@/lib/effects";
 import { EFFECT_BUILDERS } from "@/lib/audio/effectSpecs";
 import { EFFECT_MODES, EFFECT_PARAM_SLIDERS } from "./effectControls";
 
@@ -21,7 +17,7 @@ describe("effect tables", () => {
 
   it("offers every buildable mode in the UI", () => {
     effectTypes.forEach((type) => {
-      const offered = EFFECT_MODES[type].map((mode) => mode.value as string);
+      const offered = EFFECT_MODES[type].map((mode) => mode.value);
       const buildable = Object.keys(EFFECT_BUILDERS[type]);
 
       if (offered.length === 0) {
@@ -41,11 +37,10 @@ describe("effect tables", () => {
 
   it("gives every slider a preset value within its own range", () => {
     effectTypes.forEach((type) => {
-      const preset = EFFECT_PRESETS[type] as EffectParams &
-        Record<string, number>;
+      const preset: Record<string, unknown> = { ...EFFECT_PRESETS[type] };
       EFFECT_PARAM_SLIDERS[type].forEach((slider) => {
-        const value = preset[slider.field as string];
-        expect(value, `${type}.${String(slider.field)}`).toBeTypeOf("number");
+        const value = preset[slider.field];
+        expect(value, `${type}.${slider.field}`).toBeTypeOf("number");
         expect(value).toBeGreaterThanOrEqual(slider.min);
         expect(value).toBeLessThanOrEqual(slider.max);
       });

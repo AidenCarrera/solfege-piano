@@ -6,7 +6,7 @@ export function SiteFooter() {
   const currentYear = new Date().getFullYear();
 
   return (
-    // Keep the height in sync with PIANO_INSET.FOOTER_PX.
+    // Keep the height in sync with PIANO_INSET.FOOTER_PX in fitScale.ts.
     <footer className="flex h-10 shrink-0 items-center justify-center px-4 text-xs tracking-wide">
       <div className="flex items-center gap-2 text-current opacity-60 transition-opacity duration-200 hover:opacity-100">
         <span>

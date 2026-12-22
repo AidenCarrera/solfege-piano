@@ -1,6 +1,5 @@
 import type * as ToneType from "tone";
 import type {
-  CompressorParams,
   DelayParams,
   DistortionParams,
   EffectMode,
@@ -8,14 +7,14 @@ import type {
   EffectType,
   FilterParams,
   ModulationParams,
-  ReverbParams,
 } from "@/lib/effects";
-import { NativeBitCrusher, NativeFreeverb, NativeReverb } from "./nodes";
-
-export interface EffectBuildContext {
-  Tone: typeof ToneType;
-  nativeContext: AudioContext;
-}
+import {
+  NativeBitCrusher,
+  NativeFreeverb,
+  NativeReverb,
+  ParallelCompressor,
+  type EffectBuildContext,
+} from "./nodes";
 
 export interface EffectAdapter<T extends EffectType = EffectType> {
   readonly input: ToneType.InputNode;
@@ -28,7 +27,7 @@ export interface EffectBuilder<T extends EffectType> {
   /** LFO effects require an unlocked audio context. */
   requiresRunningContext?: boolean;
   create(
-    ctx: EffectBuildContext,
+    context: EffectBuildContext,
     params: EffectParamsByType[T],
   ): EffectAdapter<T>;
 }
@@ -47,59 +46,9 @@ function toneAdapter<T extends EffectType, N extends ToneType.ToneAudioNode>(
   };
 }
 
-function amountToBits(amount: number): number {
-  return Math.max(1, Math.round((1 - amount) * 8));
-}
-
-function amountToChebyshevOrder(amount: number): number {
-  return Math.max(1, Math.round(amount * 50));
-}
-
 const reverbBuilders: Record<EffectMode<"Reverb">, EffectBuilder<"Reverb">> = {
-  Native: {
-    create({ Tone, nativeContext }, params) {
-      const node = new NativeReverb(
-        nativeContext,
-        params.decay,
-        params.preDelay,
-        Tone,
-      );
-      const apply = (next: ReverbParams) => {
-        node.mix = next.mix;
-        node.decay = next.decay;
-        node.preDelay = next.preDelay;
-      };
-      apply(params);
-      return {
-        input: node.input,
-        output: node.output,
-        update: apply,
-        dispose: () => node.dispose(),
-      };
-    },
-  },
-  Chamber: {
-    create({ Tone, nativeContext }, params) {
-      const node = new NativeFreeverb(
-        nativeContext,
-        params.roomSize,
-        params.preDelay,
-        Tone,
-      );
-      const apply = (next: ReverbParams) => {
-        node.mix = next.mix;
-        node.roomSize = next.roomSize;
-        node.preDelay = next.preDelay;
-      };
-      apply(params);
-      return {
-        input: node.input,
-        output: node.output,
-        update: apply,
-        dispose: () => node.dispose(),
-      };
-    },
-  },
+  Native: { create: (context, params) => new NativeReverb(context, params) },
+  Chamber: { create: (context, params) => new NativeFreeverb(context, params) },
 };
 
 function applyDelayParams(
@@ -201,6 +150,10 @@ const modulationBuilders: Record<
   },
 };
 
+function amountToChebyshevOrder(amount: number): number {
+  return Math.max(1, Math.round(amount * 50));
+}
+
 const distortionBuilders: Record<
   EffectMode<"Distortion">,
   EffectBuilder<"Distortion">
@@ -217,24 +170,7 @@ const distortionBuilders: Record<
       ),
   },
   BitCrusher: {
-    create({ Tone, nativeContext }, params) {
-      const node = new NativeBitCrusher(
-        nativeContext,
-        amountToBits(params.amount),
-        Tone,
-      );
-      const apply = (next: DistortionParams) => {
-        node.mix = next.mix;
-        node.bits = amountToBits(next.amount);
-      };
-      apply(params);
-      return {
-        input: node.input,
-        output: node.output,
-        update: apply,
-        dispose: () => node.dispose(),
-      };
-    },
+    create: (context, params) => new NativeBitCrusher(context, params),
   },
   Chebyshev: {
     create: ({ Tone }, params) =>
@@ -289,55 +225,12 @@ const filterBuilders: Record<EffectMode<"Filter">, EffectBuilder<"Filter">> = {
   },
 };
 
-const COMPRESSOR_ATTACK_S = 0.003;
-const COMPRESSOR_RELEASE_S = 0.25;
-
 const compressorBuilders: Record<
   EffectMode<"Compressor">,
   EffectBuilder<"Compressor">
 > = {
   Compressor: {
-    create({ Tone, nativeContext }, params) {
-      const comp = new Tone.Compressor({
-        threshold: params.threshold,
-        ratio: params.ratio,
-        attack: COMPRESSOR_ATTACK_S,
-        release: COMPRESSOR_RELEASE_S,
-      });
-
-      // Compressor has no wet control, so provide a parallel dry path.
-      const inputGain = new Tone.Gain();
-      const outputGain = new Tone.Gain();
-      const wetGain = nativeContext.createGain();
-      const dryGain = nativeContext.createGain();
-
-      Tone.connect(inputGain, comp);
-      Tone.connect(comp, wetGain);
-      Tone.connect(inputGain, dryGain);
-      Tone.connect(wetGain, outputGain);
-      Tone.connect(dryGain, outputGain);
-
-      const apply = (next: CompressorParams) => {
-        comp.threshold.value = next.threshold;
-        comp.ratio.value = next.ratio;
-        wetGain.gain.value = next.mix;
-        dryGain.gain.value = 1 - next.mix;
-      };
-      apply(params);
-
-      return {
-        input: inputGain,
-        output: outputGain,
-        update: apply,
-        dispose: () => {
-          comp.dispose();
-          inputGain.dispose();
-          outputGain.dispose();
-          wetGain.disconnect();
-          dryGain.disconnect();
-        },
-      };
-    },
+    create: (context, params) => new ParallelCompressor(context, params),
   },
 };
 

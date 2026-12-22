@@ -1,4 +1,4 @@
-export interface BaseEffectParams {
+interface BaseEffectParams {
   mix: number;
   mode: string;
 }
@@ -50,12 +50,10 @@ export interface EffectParamsByType {
 }
 
 export type EffectType = keyof EffectParamsByType;
-export type EffectParams = EffectParamsByType[EffectType];
 
-export type EffectMode<T extends EffectType = EffectType> =
-  EffectParamsByType[T]["mode"];
+export type EffectMode<T extends EffectType> = EffectParamsByType[T]["mode"];
 
-export type EffectParamField<T extends EffectType = EffectType> = Exclude<
+export type EffectParamField<T extends EffectType> = Exclude<
   keyof EffectParamsByType[T],
   "mode"
 >;
@@ -68,10 +66,6 @@ export interface EffectNodeOf<T extends EffectType> {
 }
 
 export type EffectNode = { [T in EffectType]: EffectNodeOf<T> }[EffectType];
-
-export type EffectParamsUpdate<T extends EffectType = EffectType> = Partial<
-  EffectParamsByType[T]
->;
 
 export const EFFECT_PRESETS: { [T in EffectType]: EffectParamsByType[T] } = {
   Distortion: { mix: 0.5, mode: "Distortion", amount: 0.5 },

@@ -1,39 +1,34 @@
-"use client";
-
-import { useLayoutEffect, useState, type RefObject } from "react";
-import { fitScale, shortScreenFitScale } from "@/lib/config";
+import { useLayoutEffect, useRef, useState } from "react";
+import { SHORT_SCREEN_QUERY } from "@/lib/config";
+import { fitScale, shortScreenFitScale } from "@/lib/fitScale";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 export interface PianoFit {
   scale: number;
+  /** Natural size of the keys, before scaling. */
   width: number;
   height: number;
-}
-
-export interface FitRefs {
-  /** Stable probe that spans the viewport. */
-  viewport: RefObject<HTMLElement | null>;
-  /** Everything stacked above the piano. */
-  header: RefObject<HTMLElement | null>;
-  /** Unscaled cabinet around the keys. */
-  frame: RefObject<HTMLElement | null>;
-  /** Layout box that holds the scaled keys. */
-  box: RefObject<HTMLElement | null>;
-  /** Unscaled keys. */
-  content: RefObject<HTMLElement | null>;
 }
 
 /**
  * Measures the unscaled keyboard against a stable viewport probe.
  * Short screens constrain width only because they scroll vertically.
- * Returns null until the first measurement.
+ * `fit` is null until the first measurement.
  */
-export function useFitScale(
-  refs: FitRefs,
-  fillViewport: boolean,
-): PianoFit | null {
+export function useFitScale() {
   const [fit, setFit] = useState<PianoFit | null>(null);
-  const { viewport: viewportRef, header: headerRef } = refs;
-  const { frame: frameRef, box: boxRef, content: contentRef } = refs;
+  const isShortScreen = useMediaQuery(SHORT_SCREEN_QUERY);
+
+  /** Stable probe that spans the viewport. */
+  const viewportRef = useRef<HTMLDivElement>(null);
+  /** Everything stacked above the piano. */
+  const headerRef = useRef<HTMLDivElement>(null);
+  /** Unscaled cabinet around the keys. */
+  const frameRef = useRef<HTMLDivElement>(null);
+  /** Layout box that holds the scaled keys. */
+  const boxRef = useRef<HTMLDivElement>(null);
+  /** Unscaled keys. */
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -51,7 +46,7 @@ export function useFitScale(
         width: frame.offsetWidth - box.offsetWidth,
         height: frame.offsetHeight - box.offsetHeight,
       };
-      const scale = fillViewport
+      const scale = isShortScreen
         ? shortScreenFitScale(viewport.clientWidth, width, chrome)
         : fitScale(
             viewport.clientWidth,
@@ -73,12 +68,11 @@ export function useFitScale(
     measure();
 
     const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(header);
-    observer.observe(frame);
-    observer.observe(content);
+    [viewport, header, frame, content].forEach((element) =>
+      observer.observe(element),
+    );
     return () => observer.disconnect();
-  }, [viewportRef, headerRef, frameRef, boxRef, contentRef, fillViewport]);
+  }, [isShortScreen]);
 
-  return fit;
+  return { fit, viewportRef, headerRef, frameRef, boxRef, contentRef };
 }

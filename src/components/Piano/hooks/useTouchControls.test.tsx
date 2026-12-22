@@ -1,16 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTouchControls } from "./useTouchControls";
 
-const handlers = {
-  playNote: vi.fn(),
-  stopNote: vi.fn(),
-  activateNote: vi.fn(),
-  deactivateNote: vi.fn(),
-};
+const pressNote = vi.fn();
+const releaseNote = vi.fn();
 
 function Keyboard() {
-  const keyboardRef = useTouchControls(handlers);
+  const keyboardRef = useTouchControls(pressNote, releaseNote);
 
   return (
     <div ref={keyboardRef}>
@@ -30,20 +26,20 @@ const touch = (identifier: number, target?: Element) => ({
 
 describe("useTouchControls", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
-    Object.values(handlers).forEach((handler) => handler.mockClear());
+    pressNote.mockClear();
+    releaseNote.mockClear();
   });
-  afterEach(() => vi.useRealTimers());
 
   it("plays a note on touch and releases it on lift", () => {
     render(<Keyboard />);
     const key = screen.getByTestId("C3");
 
     fireEvent.touchStart(key, { changedTouches: [touch(0, key)] });
-    expect(handlers.playNote).toHaveBeenCalledWith("C3");
+    expect(pressNote).toHaveBeenCalledExactlyOnceWith("C3");
+    expect(releaseNote).not.toHaveBeenCalled();
 
     fireEvent.touchEnd(key, { changedTouches: [touch(0)] });
-    expect(handlers.stopNote).toHaveBeenCalledWith("C3");
+    expect(releaseNote).toHaveBeenCalledExactlyOnceWith("C3");
   });
 
   it("cancels the touch so the tap is not replayed as a mouse press", () => {
@@ -64,10 +60,10 @@ describe("useTouchControls", () => {
     fireEvent.touchStart(key, { changedTouches: [touch(1, key)] });
 
     fireEvent.touchEnd(key, { changedTouches: [touch(0)] });
-    expect(handlers.stopNote).not.toHaveBeenCalled();
+    expect(releaseNote).not.toHaveBeenCalled();
 
     fireEvent.touchEnd(key, { changedTouches: [touch(1)] });
-    expect(handlers.stopNote).toHaveBeenCalledExactlyOnceWith("C3");
+    expect(releaseNote).toHaveBeenCalledExactlyOnceWith("C3");
   });
 
   it("plays each finger of a chord independently", () => {
@@ -78,8 +74,8 @@ describe("useTouchControls", () => {
     fireEvent.touchStart(low, { changedTouches: [touch(0, low)] });
     fireEvent.touchStart(high, { changedTouches: [touch(1, high)] });
 
-    expect(handlers.playNote).toHaveBeenCalledWith("C3");
-    expect(handlers.playNote).toHaveBeenCalledWith("D3");
+    expect(pressNote).toHaveBeenCalledWith("C3");
+    expect(pressNote).toHaveBeenCalledWith("D3");
   });
 
   it("swaps notes when a finger slides onto another key", () => {
@@ -92,34 +88,20 @@ describe("useTouchControls", () => {
     document.elementFromPoint = () => to;
     fireEvent.touchMove(from, { touches: [touch(0)] });
 
-    expect(handlers.stopNote).toHaveBeenCalledWith("C3");
-    expect(handlers.playNote).toHaveBeenCalledWith("D3");
+    expect(releaseNote).toHaveBeenCalledExactlyOnceWith("C3");
+    expect(pressNote).toHaveBeenLastCalledWith("D3");
   });
 
-  it("keeps the key lit for as long as the finger is down", () => {
-    render(<Keyboard />);
-    const key = screen.getByTestId("C3");
-
-    fireEvent.touchStart(key, { changedTouches: [touch(0, key)] });
-    vi.advanceTimersByTime(1000);
-
-    expect(handlers.activateNote).toHaveBeenCalledWith("C3");
-    expect(handlers.deactivateNote).not.toHaveBeenCalled();
-
-    fireEvent.touchEnd(key, { changedTouches: [touch(0)] });
-    expect(handlers.deactivateNote).toHaveBeenCalledWith("C3");
-  });
-
-  it("holds a note through a re-render that rebuilds the callbacks", () => {
+  it("holds a note through a re-render", () => {
     const view = render(<Keyboard />);
     const key = screen.getByTestId("C3");
 
     fireEvent.touchStart(key, { changedTouches: [touch(0, key)] });
     view.rerender(<Keyboard />);
-    expect(handlers.stopNote).not.toHaveBeenCalled();
+    expect(releaseNote).not.toHaveBeenCalled();
 
     fireEvent.touchEnd(key, { changedTouches: [touch(0)] });
-    expect(handlers.stopNote).toHaveBeenCalledExactlyOnceWith("C3");
+    expect(releaseNote).toHaveBeenCalledExactlyOnceWith("C3");
   });
 
   it("releases sounding notes on unmount", () => {
@@ -129,6 +111,6 @@ describe("useTouchControls", () => {
     fireEvent.touchStart(key, { changedTouches: [touch(0, key)] });
     view.unmount();
 
-    expect(handlers.stopNote).toHaveBeenCalledWith("C3");
+    expect(releaseNote).toHaveBeenCalledExactlyOnceWith("C3");
   });
 });
