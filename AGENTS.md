@@ -1,6 +1,6 @@
 # Project Instructions
 
-* Windows PowerShell project using fnm, Node.js, pnpm, and Corepack.
+* Windows PowerShell project using fnm, Node.js, and pnpm.
 * Do not use Bash, WSL, npx, direct `node_modules` binaries, or other package managers.
 * Use existing pnpm scripts or `pnpm exec` for validation. If pnpm fails, diagnose the actual error instead of switching environments or using workarounds.
 
