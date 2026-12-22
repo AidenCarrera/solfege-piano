@@ -1,89 +1,94 @@
-"use client";
-
 import {
   useCallback,
   useEffect,
-  useRef,
+  useEffectEvent,
   useState,
   useSyncExternalStore,
 } from "react";
 import { parseMidiMessage } from "@/lib/midi";
-
-export type MidiStatus = "idle" | "connecting" | "connected" | "denied";
-
-export interface MidiHandlers {
-  onNoteOn: (midi: number, velocity: number) => void;
-  onNoteOff: (midi: number) => void;
-  onSustain: (on: boolean) => void;
-}
+import type { Note } from "@/lib/note";
 
 export interface MidiInput {
   supported: boolean;
-  status: MidiStatus;
-  devices: string[];
+  status: "idle" | "connecting" | "connected" | "denied";
+  devices: readonly string[];
   connect: () => void;
+}
+
+/** Listens to every input, including ones plugged in later. */
+function listenToInputs(
+  access: MIDIAccess,
+  onMessage: (event: MIDIMessageEvent) => void,
+  onDevicesChange: (deviceNames: string[]) => void,
+) {
+  const syncInputs = () => {
+    const names: string[] = [];
+    access.inputs.forEach((input) => {
+      input.onmidimessage = onMessage;
+      if (input.state === "connected") {
+        names.push(input.name?.trim() || "MIDI device");
+      }
+    });
+    onDevicesChange(names);
+  };
+
+  access.onstatechange = syncInputs;
+  syncInputs();
+
+  return () => {
+    access.onstatechange = null;
+    access.inputs.forEach((input) => {
+      input.onmidimessage = null;
+    });
+  };
 }
 
 const subscribeNever = () => () => {};
 
-export function useMidiInput(handlers: MidiHandlers): MidiInput {
+/** Plays notes and works the pedal from a MIDI keyboard. */
+export function useMidiInput(
+  notes: readonly Note[],
+  pressNote: (noteName: string, velocity: number) => void,
+  releaseNote: (noteName: string) => void,
+  setSustain: (isDown: boolean) => void,
+): MidiInput {
   // Assume support on the server so the control does not flash on hydration.
   const supported = useSyncExternalStore(
     subscribeNever,
     () => typeof navigator.requestMIDIAccess === "function",
     () => true,
   );
-  const [status, setStatus] = useState<MidiStatus>("idle");
+  const [status, setStatus] = useState<MidiInput["status"]>("idle");
+  const [access, setAccess] = useState<MIDIAccess | null>(null);
   const [devices, setDevices] = useState<string[]>([]);
-  const accessRef = useRef<MIDIAccess | null>(null);
 
-  // Keep device listeners stable while handlers change.
-  const handlersRef = useRef(handlers);
-  useEffect(() => {
-    handlersRef.current = handlers;
-  });
-
-  const handleMessage = useCallback((event: MIDIMessageEvent) => {
+  const handleMessage = useEffectEvent((event: MIDIMessageEvent) => {
     const message = parseMidiMessage(event.data);
     if (!message) return;
-
-    const { onNoteOn, onNoteOff, onSustain } = handlersRef.current;
-    if (message.type === "noteon") onNoteOn(message.note, message.velocity);
-    else if (message.type === "noteoff") onNoteOff(message.note);
-    else onSustain(message.on);
-  }, []);
-
-  const attach = useCallback(
-    (access: MIDIAccess) => {
-      accessRef.current = access;
-      const syncInputs = () => {
-        const names: string[] = [];
-        access.inputs.forEach((input) => {
-          input.onmidimessage = handleMessage;
-          if (input.state === "connected") {
-            names.push(input.name?.trim() || "MIDI device");
-          }
-        });
-        setDevices(names);
-      };
-
-      access.onstatechange = syncInputs;
-      syncInputs();
-      setStatus("connected");
-    },
-    [handleMessage],
-  );
-
-  const connect = useCallback(() => {
-    if (accessRef.current || typeof navigator.requestMIDIAccess !== "function")
+    if (message.type === "sustain") {
+      setSustain(message.on);
       return;
+    }
 
+    const note = notes.find(({ midi }) => midi === message.note);
+    if (!note) return;
+    if (message.type === "noteon") pressNote(note.name, message.velocity);
+    else releaseNote(note.name);
+  });
+
+  useEffect(() => {
+    if (access) return listenToInputs(access, handleMessage, setDevices);
+  }, [access]);
+
+  const connect = useCallback(async () => {
     setStatus("connecting");
-    navigator
-      .requestMIDIAccess()
-      .then(attach)
-      .catch(() => setStatus("denied"));
-  }, [attach]);
+    try {
+      setAccess(await navigator.requestMIDIAccess());
+      setStatus("connected");
+    } catch {
+      setStatus("denied");
+    }
+  }, []);
 
   // Reconnect silently when the visitor already granted access.
   useEffect(() => {
@@ -91,7 +96,7 @@ export function useMidiInput(handlers: MidiHandlers): MidiInput {
     let cancelled = false;
 
     navigator.permissions
-      .query({ name: "midi" as PermissionName })
+      .query({ name: "midi" })
       .then((permission) => {
         if (!cancelled && permission.state === "granted") connect();
       })
@@ -103,19 +108,6 @@ export function useMidiInput(handlers: MidiHandlers): MidiInput {
       cancelled = true;
     };
   }, [supported, connect]);
-
-  useEffect(
-    () => () => {
-      const access = accessRef.current;
-      if (!access) return;
-      access.onstatechange = null;
-      access.inputs.forEach((input) => {
-        input.onmidimessage = null;
-      });
-      accessRef.current = null;
-    },
-    [],
-  );
 
   return { supported, status, devices, connect };
 }

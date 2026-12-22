@@ -1,47 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampScale,
   fitScale,
-  getReleaseCurve,
-  getReleaseMs,
   shortScreenFitScale,
-  sideInset,
-  PIANO_CONFIG,
   PIANO_INSET,
   PIANO_SCALE,
-} from "./config";
+} from "./fitScale";
 
-function keyboardWidth(whiteKeys: number): number {
-  return whiteKeys * PIANO_CONFIG.WHITE_KEY_WIDTH_REM * 16;
-}
-
+const WHITE_KEY_WIDTH_PX = 64;
 const KEYBOARD_HEIGHT_PX = 380;
 
-describe("sample release", () => {
-  it("releases Solfege sooner and linearly without changing the piano", () => {
-    expect(getReleaseMs("Piano")).toBe(PIANO_CONFIG.FADE_OUT_MS);
-    expect(getReleaseMs("Solfege")).toBe(PIANO_CONFIG.SOLFEGE_FADE_OUT_MS);
-    expect(getReleaseMs("Solfege")).toBeLessThan(getReleaseMs("Piano"));
-    expect(getReleaseCurve("Piano")).toBe("exponential");
-    expect(getReleaseCurve("Solfege")).toBe("linear");
-  });
-});
-
-describe("clampScale", () => {
-  it("holds the slider's own bounds", () => {
-    expect(clampScale(0.1)).toBe(PIANO_SCALE.MIN);
-    expect(clampScale(9)).toBe(PIANO_SCALE.MAX);
-    expect(clampScale(1.2)).toBe(1.2);
-  });
-});
-
-describe("sideInset", () => {
-  it("grows with the viewport, between its two bounds", () => {
-    expect(sideInset(320)).toBe(PIANO_INSET.SIDE_MIN_PX);
-    expect(sideInset(10000)).toBe(PIANO_INSET.SIDE_MAX_PX);
-    expect(sideInset(1920)).toBeCloseTo(1920 * PIANO_INSET.SIDE_RATIO);
-  });
-});
+function keyboardWidth(whiteKeys: number): number {
+  return whiteKeys * WHITE_KEY_WIDTH_PX;
+}
 
 describe("fitScale", () => {
   it("shrinks a one-octave keyboard onto a phone in landscape", () => {
@@ -70,7 +40,7 @@ describe("fitScale", () => {
     const margin = (1904 - keyboardWidth(29) * scale) / 2;
 
     expect(margin).toBeGreaterThanOrEqual(PIANO_INSET.SIDE_MIN_PX);
-    expect(margin).toBeCloseTo(sideInset(1904));
+    expect(margin).toBeCloseTo(1904 * PIANO_INSET.SIDE_RATIO);
   });
 
   it("stops at the preferred zoom instead of filling spare height", () => {
@@ -119,7 +89,8 @@ describe("shortScreenFitScale", () => {
 
   it("makes two octaves slightly larger than a strict width fit", () => {
     const contentWidth = keyboardWidth(15);
-    const strictFit = (844 - sideInset(844) * 2) / contentWidth;
+    const inset = 844 * PIANO_INSET.SIDE_RATIO;
+    const strictFit = (844 - inset * 2) / contentWidth;
     const scale = shortScreenFitScale(844, contentWidth);
 
     expect(scale).toBeGreaterThan(strictFit);

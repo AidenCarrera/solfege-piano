@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateNotes } from "./noteGenerator";
+import { generateNotes } from "./note";
 
 describe("generateNotes", () => {
   it("creates a complete C3-to-C4 keyboard range", () => {

@@ -29,7 +29,10 @@ export function isTextEntryTarget(target: EventTarget | null) {
   return true;
 }
 
-/** Frees the Spacebar for sustain, which a focused control would swallow. */
+/**
+ * Drops focus from the last control used. Otherwise browsers draw a focus ring
+ * on it as soon as someone plays from the computer keyboard.
+ */
 export function blurFocusedControl() {
   const active = document.activeElement;
   if (
@@ -39,4 +42,10 @@ export function blurFocusedControl() {
   ) {
     active.blur();
   }
+}
+
+/** Finds the piano key at or around an event target. */
+export function noteNameOf(target: EventTarget | null): string | undefined {
+  if (!(target instanceof Element)) return undefined;
+  return target.closest<HTMLElement>("[data-note-name]")?.dataset.noteName;
 }

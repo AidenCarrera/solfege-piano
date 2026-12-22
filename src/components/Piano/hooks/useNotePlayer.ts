@@ -1,79 +1,55 @@
-"use client";
-
-import { useCallback } from "react";
-import type { Note } from "@/lib/note";
-import { getReleaseCurve, getReleaseMs, type SoundType } from "@/lib/config";
+import type { SoundType } from "@/lib/config";
 import type { EffectNode } from "@/lib/effects";
-import { useToneEngine } from "./useToneEngine";
-import { useSampleBuffers } from "./useSampleBuffers";
-import { useSampler } from "./useSampler";
+import type { Note } from "@/lib/note";
 import { useEffectChain } from "./useEffectChain";
+import { useSampler } from "./useSampler";
+import { useToneEngine } from "./useToneEngine";
 
-export interface NotePlayerOptions {
+interface NotePlayerOptions {
+  /** Must keep its identity between renders, or the samples reload. */
+  notes: readonly Note[];
+  soundType: SoundType;
   volume: number;
   effectChain: EffectNode[];
-  soundType: SoundType;
-  sustainMode: boolean;
-  notes: Note[];
-  enablePreload?: boolean;
+}
+
+export interface PlayerStatus {
+  isReady: boolean;
+  isLoading: boolean;
+  /** From 0 to 1. */
+  progress: number;
+  error: string | null;
+  retry: () => void;
 }
 
 export function useNotePlayer({
+  notes,
+  soundType,
   volume,
   effectChain,
-  soundType,
-  sustainMode,
-  notes,
-  enablePreload = true,
 }: NotePlayerOptions) {
-  const engine = useToneEngine(enablePreload);
-  const samples = useSampleBuffers(
-    engine.Tone,
-    soundType,
-    notes,
-    enablePreload,
-  );
-  const sampler = useSampler({
-    Tone: engine.Tone,
-    buffers: samples.buffers,
-    notes,
-    volume,
-    sustainMode,
-    releaseMs: getReleaseMs(soundType),
-    releaseCurve: getReleaseCurve(soundType),
-    limiterRef: engine.limiterRef,
-  });
+  const toneEngine = useToneEngine();
+  const { engine } = toneEngine;
+  const samples = useSampler(engine?.Tone ?? null, soundType, notes, volume);
+  useEffectChain(engine, samples.sampler, effectChain, toneEngine.contextState);
 
-  // Build the source before routing it through the effect graph.
-  useEffectChain(
-    engine.Tone,
-    sampler.samplerRef,
-    samples.buffers,
-    effectChain,
-    engine.limiterRef,
-    engine.contextState,
-  );
+  let error: string | null = null;
+  if (toneEngine.hasFailed) error = "The audio engine could not be loaded.";
+  if (samples.hasFailed) error = "The audio samples could not be loaded.";
 
-  const preloadError = engine.error ?? samples.error;
-  const isPreloading =
-    enablePreload && preloadError === null && samples.buffers === null;
-
-  const { Tone, retry: retryEngine } = engine;
-  const { retry: retrySamples } = samples;
-  const retryPreload = useCallback(() => {
-    if (Tone) retrySamples();
-    else retryEngine();
-  }, [Tone, retrySamples, retryEngine]);
+  const isReady = samples.sampler !== null;
+  const status: PlayerStatus = {
+    isReady,
+    isLoading: toneEngine.isStarted && !isReady && error === null,
+    progress: samples.progress,
+    error,
+    retry: engine ? samples.retry : toneEngine.retry,
+  };
 
   return {
-    playNote: sampler.playNote,
-    stopNote: sampler.stopNote,
-    releaseNotes: sampler.releaseNotes,
-    stopAllNotes: sampler.stopAllNotes,
-    isReady: samples.buffers !== null,
-    preloadProgress: samples.progress,
-    isPreloading,
-    preloadError,
-    retryPreload,
+    status,
+    playNote: samples.playNote,
+    releaseNotes: samples.releaseNotes,
+    stopAllNotes: samples.stopAllNotes,
   };
 }

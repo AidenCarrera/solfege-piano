@@ -1,199 +1,157 @@
-"use client";
-
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Note } from "@/lib/note";
 import {
   IDLE_STATE,
-  EMPTY_STATS,
   answer,
   beginRound,
   isRoundOpen,
   pickTarget,
-  reveal as revealState,
+  reveal,
   type EarTrainingState,
 } from "@/lib/earTraining";
+import { isInScale, type ScaleId } from "@/lib/theory";
 
 const REFERENCE_MS = 650;
 const GAP_MS = 250;
 const TARGET_MS = 1000;
 const NEXT_ROUND_DELAY_MS = 1100;
 
-export type KeyFeedback = "correct" | "wrong" | "reveal";
-
-export interface EarTrainingOptions {
-  /** Notes that can be asked. */
-  candidates: readonly Note[];
-  /** Every note on the keyboard, for resolving answers. */
+interface EarTrainingOptions {
   notes: readonly Note[];
   /** Pitch class of Do. */
   tonic: number;
-  playReference: boolean;
+  scale: ScaleId;
   playNote: (noteName: string) => void;
   releaseNotes: (noteNames: readonly string[]) => void;
 }
 
 // Play Do from the octave nearest the target so the reference stays in range.
-function nearestTonic(
-  notes: readonly Note[],
-  target: Note,
-  tonic: number,
-): Note | null {
-  let nearest: Note | null = null;
-  for (const note of notes) {
-    if (note.midi % 12 !== tonic) continue;
-    const distance = Math.abs(note.midi - target.midi);
-    if (!nearest || distance < Math.abs(nearest.midi - target.midi)) {
-      nearest = note;
-    }
-  }
-  return nearest;
+function nearestTonic(notes: readonly Note[], target: Note, tonic: number) {
+  const distance = (note: Note) => Math.abs(note.midi - target.midi);
+  return notes
+    .filter((note) => note.midi % 12 === tonic)
+    .reduce((nearest, note) =>
+      distance(note) < distance(nearest) ? note : nearest,
+    );
 }
 
 export function useEarTraining(options: EarTrainingOptions) {
-  const [state, setState] = useState<EarTrainingState>(IDLE_STATE);
-  // Event handlers read the latest state before React re-renders.
-  const stateRef = useRef(state);
-  const timersRef = useRef<number[]>([]);
+  const [state, setState] = useState(IDLE_STATE);
+  const [playReference, setPlayReference] = useState(true);
+  const candidates = options.notes.filter((note) =>
+    isInScale(note.midi - options.tonic, options.scale),
+  );
 
-  const latest = useRef(options);
+  // Answers can arrive before React re-renders, and timers outlive a render.
+  const stateRef = useRef(state);
+  const latest = useRef({ ...options, candidates, playReference });
   useEffect(() => {
-    latest.current = options;
+    latest.current = { ...options, candidates, playReference };
   });
 
-  const commit = useCallback(
-    (update: (previous: EarTrainingState) => EarTrainingState) => {
-      const next = update(stateRef.current);
-      if (next === stateRef.current) return;
-      stateRef.current = next;
-      setState(next);
-    },
-    [],
-  );
+  const commit = (next: EarTrainingState) => {
+    stateRef.current = next;
+    setState(next);
+  };
 
-  const clearTimers = useCallback(() => {
-    timersRef.current.forEach((timer) => window.clearTimeout(timer));
-    timersRef.current = [];
-  }, []);
+  const timers = useRef<number[]>([]);
+  const clearTimers = () => {
+    timers.current.forEach((timer) => window.clearTimeout(timer));
+    timers.current = [];
+  };
+  const schedule = (callback: () => void, delay: number) => {
+    timers.current.push(window.setTimeout(callback, delay));
+  };
+  useEffect(() => clearTimers, []);
 
-  const schedule = useCallback((callback: () => void, delay: number) => {
-    timersRef.current.push(window.setTimeout(callback, delay));
-  }, []);
+  const findNote = (noteName: string | null) =>
+    latest.current.notes.find((note) => note.name === noteName);
 
-  const playPrompt = useCallback(
-    (targetName: string) => {
-      clearTimers();
-      const { notes, tonic, playReference, playNote, releaseNotes } =
-        latest.current;
-      const target = notes.find((note) => note.name === targetName);
-      if (!target) return;
+  const playPrompt = (targetName: string) => {
+    clearTimers();
+    const target = findNote(targetName);
+    if (!target) return;
 
-      let start = 0;
-      const reference = playReference
-        ? nearestTonic(notes, target, tonic)
-        : null;
-      if (reference) {
-        schedule(() => playNote(reference.name), start);
-        schedule(() => releaseNotes([reference.name]), start + REFERENCE_MS);
-        start += REFERENCE_MS + GAP_MS;
+    const { notes, tonic, playNote, releaseNotes } = latest.current;
+    let start = 0;
+    if (latest.current.playReference) {
+      const reference = nearestTonic(notes, target, tonic);
+      schedule(() => playNote(reference.name), start);
+      schedule(() => releaseNotes([reference.name]), start + REFERENCE_MS);
+      start += REFERENCE_MS + GAP_MS;
+    }
+
+    schedule(() => playNote(target.name), start);
+    schedule(() => {
+      releaseNotes([target.name]);
+      if (stateRef.current.phase === "prompting") {
+        commit({ ...stateRef.current, phase: "awaiting" });
       }
+    }, start + TARGET_MS);
+  };
 
-      schedule(() => playNote(target.name), start);
-      schedule(() => {
-        latest.current.releaseNotes([target.name]);
-        commit((previous) =>
-          previous.phase === "prompting"
-            ? { ...previous, phase: "awaiting" }
-            : previous,
-        );
-      }, start + TARGET_MS);
-    },
-    [clearTimers, commit, schedule],
-  );
-
-  const nextRound = useCallback(() => {
+  const nextRound = () => {
     const names = latest.current.candidates.map((note) => note.name);
     const target = pickTarget(names, stateRef.current.target);
     if (!target) return;
-    commit((previous) => beginRound(previous, target));
+    commit(beginRound(stateRef.current, target));
     playPrompt(target);
-  }, [commit, playPrompt]);
+  };
 
-  const start = useCallback(() => {
-    commit(() => ({ ...IDLE_STATE, phase: "ready", stats: EMPTY_STATS }));
-    nextRound();
-  }, [commit, nextRound]);
+  return {
+    state,
+    candidateCount: candidates.length,
+    playReference,
+    setPlayReference,
+    nextRound,
 
-  const stop = useCallback(() => {
-    clearTimers();
-    commit(() => IDLE_STATE);
-  }, [clearTimers, commit]);
+    start: () => {
+      commit({ ...IDLE_STATE, phase: "ready" });
+      nextRound();
+    },
 
-  const replay = useCallback(() => {
-    const { target } = stateRef.current;
-    if (!target) return;
-    commit((previous) =>
-      isRoundOpen(previous) ? { ...previous, phase: "prompting" } : previous,
-    );
-    playPrompt(target);
-  }, [commit, playPrompt]);
+    stop: () => {
+      clearTimers();
+      commit(IDLE_STATE);
+    },
 
-  const reveal = useCallback(() => {
-    clearTimers();
-    commit(revealState);
-  }, [clearTimers, commit]);
+    replay: () => {
+      const { target } = stateRef.current;
+      if (!target) return;
+      if (isRoundOpen(stateRef.current)) {
+        commit({ ...stateRef.current, phase: "prompting" });
+      }
+      playPrompt(target);
+    },
 
-  /** Pauses the round when the keyboard, key, or sound changes. */
-  const reset = useCallback(() => {
-    clearTimers();
-    commit((previous) =>
-      previous.phase === "idle"
-        ? previous
-        : { ...previous, phase: "ready", target: null, guess: null },
-    );
-  }, [clearTimers, commit]);
+    reveal: () => {
+      clearTimers();
+      commit(reveal(stateRef.current));
+    },
 
-  const handleNote = useCallback(
-    (noteName: string) => {
-      const current = stateRef.current;
-      if (!isRoundOpen(current)) return;
+    /** Pauses the round when the keyboard, key, or sound changes. */
+    pause: () => {
+      clearTimers();
+      if (stateRef.current.phase === "idle") return;
+      commit({
+        ...stateRef.current,
+        phase: "ready",
+        target: null,
+        guess: null,
+      });
+    },
 
-      const { notes } = latest.current;
-      const guess = notes.find((note) => note.name === noteName);
-      const target = notes.find((note) => note.name === current.target);
-      if (!guess || !target) return;
+    handleNote: (noteName: string) => {
+      const guess = findNote(noteName);
+      const target = findNote(stateRef.current.target);
+      if (!guess || !target || !isRoundOpen(stateRef.current)) return;
 
-      commit((previous) =>
-        answer(previous, guess.name, guess.midi, target.midi),
-      );
+      commit(answer(stateRef.current, guess.name, guess.midi, target.midi));
       if (stateRef.current.phase === "correct") {
         clearTimers();
         schedule(nextRound, NEXT_ROUND_DELAY_MS);
       }
     },
-    [clearTimers, commit, nextRound, schedule],
-  );
-
-  useEffect(() => clearTimers, [clearTimers]);
-
-  const keyFeedback = new Map<string, KeyFeedback>();
-  if (state.phase === "correct" && state.guess) {
-    keyFeedback.set(state.guess, "correct");
-  } else if (state.phase === "wrong" && state.guess) {
-    keyFeedback.set(state.guess, "wrong");
-  } else if (state.phase === "revealed" && state.target) {
-    keyFeedback.set(state.target, "reveal");
-  }
-
-  return {
-    state,
-    keyFeedback,
-    start,
-    stop,
-    replay,
-    reveal,
-    next: nextRound,
-    reset,
-    handleNote,
   };
 }
 

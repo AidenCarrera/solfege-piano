@@ -12,40 +12,41 @@ This tool is suitable for beginners and advanced learners practicing scales, int
 ## Features
 
 - **Play notes** using keyboard keys, mouse clicks/drags, touch, or a **MIDI keyboard** (with velocity and sustain pedal)
-- **Solfege mode**: plays solfege syllables samples on keys
+- **Solfege voice**: a recorded voice sings each syllable, over one octave in C
 - **Any key, any scale**: movable-do labels follow the tonic you pick, across major, minor, modal, pentatonic, and blues scales, with in-scale notes marked on the keys
 - **Syllable colors**: each scale degree keeps one color in every key, on the keys and in the display
 - **Live display**: names the note, interval, or chord you play, including inversions
 - **Ear training**: hear Do and a mystery note, play it back, and track your score and streak
 - **Dynamic Effects Rack**: add, toggle, and drag-to-reorder audio effects (Distortion, Filter, Compressor, Modulation, Delay, Reverb)
-- **Adjustable parameters** for each effect, plus selectable modes (Chorus/Vibrato/Phaser, BitCrusher/Chebyshev, AutoWah/AutoFilter)
+- **Adjustable parameters** for each effect, plus selectable modes (Overdrive/BitCrusher/Wavefolder, AutoWah/AutoFilter, Chorus/Vibrato/Phaser, Feedback/Ping-Pong, Convolver/Chamber)
 - **Toggle key labels** on/off (solfege, note names, and keyboard shortcuts)
 - **Dynamically scale** the piano (zoom in/out)
 - **Background presets** plus a custom color picker, with light and dark themes
-- **Sustain mode** with Spacebar or button toggle
+- **Sustain** with the Spacebar, an on-screen button, or a MIDI pedal
 - **Preloading of audio samples** with progress indicator and retry on failure
 - **Dynamic octave ranges** from one to four octaves
 - **Help overlay** (press `?`) showing every keyboard shortcut
 - **Full-screen mode** for distraction-free practice
-- **Polyphony support** with automatic voice management
+- **Polyphony**: chords ring together, and repeating a note restarts it instead of stacking copies
 - **Multi-touch input** so chords and glissandos work on phones and tablets
 - **Saved preferences**: settings persist across visits, with a reset that keeps your effects chain
 
 ## Tech Stack
 
 - **Next.js 16** – Frontend framework with Turbopack for fast builds
-- **React 19** – UI library for building interactive components
+- **React 19** – UI library for building interactive components, with the React Compiler
 - **Tailwind CSS v4** – Utility-first CSS framework for responsive design
 - **TypeScript** – Adds static type checking and improved developer experience
 - **Tone.js & Web Audio API** – Handles audio synthesis, sampler playback, and custom effects routing
-- **Framer Motion** – Powers interface animation and effects-rack reordering
+- **Motion** – Powers interface animation and effects-rack reordering
 - **Lucide React** – Icon set used across the control panel
-- **Vitest & Testing Library** – Unit tests for the input, settings, and audio hooks
-- **Vercel Analytics** – Privacy-friendly page and event metrics
+- **Vitest & Testing Library** – Unit tests for the music theory, input, settings, and audio code
+- **Playwright** – Smoke test that plays the production build in a real browser
+- **Vercel Analytics** – Privacy-friendly page-view metrics
 
 ## Installation and setup
 
-To clone and run this application, you'll need Git and Node.js installed. Then:
+To clone and run this application, you'll need Git and Node.js 26 (the exact version is in `.node-version`). Then:
 
 ```
 # Clone this repository
@@ -64,11 +65,12 @@ pnpm dev
 # Open your browser at http://localhost:3000 to view the app
 ```
 
-Before submitting a change, run the local checks and a production build:
+Before submitting a change, run the local checks, a production build, and the smoke test:
 
 ```bash
 pnpm check
 pnpm build
+pnpm test:e2e # Runs against the build. First time: pnpm exec playwright install chromium
 ```
 
 `pnpm check` runs these in order and stops at the first failure:
@@ -88,7 +90,7 @@ Copy the example environment file:
 cp .env.example .env.local
 ```
 
-Set `SITE_URL` when developing locally or deploying outside Vercel:
+Set `SITE_URL` when deploying outside Vercel:
 
 ```env
 # Local: http://localhost:3000
@@ -96,11 +98,11 @@ Set `SITE_URL` when developing locally or deploying outside Vercel:
 SITE_URL=
 ```
 
-If `SITE_URL` is not set, the app uses Vercel’s stable production URL and falls back to `https://solfege.aidencarrera.com`.
+If `SITE_URL` is empty or not set, the app uses Vercel’s stable production URL and falls back to `https://solfege.aidencarrera.com`.
 
 If you add a custom domain, set `SITE_URL` to that domain so canonical URLs, the sitemap, and `robots.txt` use it.
 
-To test on a phone over your local network, run pnpm dev:mobile and set DEV_ORIGIN to your machine's LAN IP so the dev server accepts the request.
+To test on a phone over your local network, set `DEV_ORIGIN` to your machine's LAN IP so the dev server accepts the request, then run `pnpm dev` and open the Network URL it prints.
 
 ## Playing The Piano
 
@@ -110,9 +112,9 @@ To test on a phone over your local network, run pnpm dev:mobile and set DEV_ORIG
 - Key & Scale: pick the tonic (Do) and scale in the top bar; labels, colors, and scale markers follow
 - Sound: switch between Piano and the sung Solfege voice in the top bar (the voice is recorded in C, so the key stays on C)
 - Volume: adjust with slider
-- Piano Scale: zoom in/out using slider
-- Labels: toggle solfege, note names, and keyboard shortcuts
-- Sustain Mode: toggle button with click, Spacebar, or a MIDI sustain pedal
+- Zoom: scale the keyboard with the slider, or press Fit to size it to the screen
+- Show: toggle solfege, note names, keyboard shortcuts, and the note display
+- Sustain: click the button, press the Spacebar, or use a MIDI sustain pedal
 - Background: pick a preset or a custom color
 - Octaves: adjust octave range (except when Solfege is active, which locks to one octave)
 - Ear Training: press Start in the "Ear Training" tab, listen, and play the note back in any octave

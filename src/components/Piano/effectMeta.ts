@@ -1,8 +1,15 @@
-import type { LucideIcon } from "lucide-react";
-import { Waves, Zap, Gauge, Music, Clock, Wind } from "lucide-react";
+import {
+  Clock,
+  Gauge,
+  Music,
+  Waves,
+  Wind,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import type { EffectType } from "@/lib/effects";
 
-export interface EffectMeta {
+interface EffectMeta {
   Icon: LucideIcon;
   color: string;
   glow: string;
@@ -48,5 +55,3 @@ export const EFFECT_META: Record<EffectType, EffectMeta> = {
     description: "Room ambience",
   },
 };
-
-export const EFFECT_ICON_SIZE = 14;

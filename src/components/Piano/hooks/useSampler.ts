@@ -1,169 +1,143 @@
-"use client";
-
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type * as ToneType from "tone";
+import type { SoundType } from "@/lib/config";
 import type { Note } from "@/lib/note";
-import { PIANO_CONFIG, type ReleaseCurve } from "@/lib/config";
-import { blurFocusedControl } from "@/lib/keyboard";
 
 // Leave headroom for chords and boosting effects.
 const HEADROOM_DB = 3;
 
-function createSampler(
+const ENVELOPES = {
+  Piano: { attack: 0.01, release: 0.8, curve: "exponential" },
+  Solfege: { attack: 0.01, release: 0.55, curve: "linear" },
+} as const satisfies Record<SoundType, object>;
+
+// Sample filenames spell sharps with "s", but Tone expects "#".
+function toToneName(noteName: string): string {
+  return noteName.replace("s", "#");
+}
+
+function setVolume(
   Tone: typeof ToneType,
-  buffers: ToneType.ToneAudioBuffers,
-  notes: Note[],
+  sampler: ToneType.Sampler,
   volume: number,
-  releaseMs: number,
-  releaseCurve: ReleaseCurve,
-  limiter: ToneType.Limiter | null,
-): ToneType.Sampler {
-  const bufferMap: Record<string, ToneType.ToneAudioBuffer> = {};
-  notes.forEach((note) => {
-    try {
-      if (!buffers.has(note.toneName)) return;
-      const buffer = buffers.get(note.toneName);
-      if (buffer) bufferMap[note.toneName] = buffer;
-    } catch {
-      // A bank change can dispose buffers during this read.
-    }
-  });
-
-  const sampler = new Tone.Sampler({
-    urls: bufferMap,
-    release: releaseMs / 1000,
-    curve: releaseCurve,
-    attack: PIANO_CONFIG.ATTACK_MS / 1000,
-  });
-
+) {
   sampler.volume.value = Tone.gainToDb(volume) - HEADROOM_DB;
-  sampler.connect(limiter ?? Tone.getContext().rawContext.destination);
-
-  return sampler;
 }
 
-export interface SamplerControls {
-  samplerRef: React.RefObject<ToneType.Sampler | null>;
-  playNote: (noteName: string, velocity?: number) => void;
-  stopNote: (noteName: string) => void;
-  /** Releases notes even while sustain is on. */
-  releaseNotes: (noteNames: readonly string[]) => void;
-  stopAllNotes: () => void;
+interface SampleBank {
+  loadedCount: number;
+  sampler: ToneType.Sampler | null;
+  hasFailed: boolean;
 }
 
-export interface SamplerOptions {
-  Tone: typeof ToneType | null;
-  buffers: ToneType.ToneAudioBuffers | null;
-  notes: Note[];
-  volume: number;
-  sustainMode: boolean;
-  releaseMs: number;
-  releaseCurve: ReleaseCurve;
-  limiterRef: React.RefObject<ToneType.Limiter | null>;
-}
+const EMPTY_BANK: SampleBank = {
+  loadedCount: 0,
+  sampler: null,
+  hasFailed: false,
+};
 
-export function useSampler({
-  Tone,
-  buffers,
-  notes,
-  volume,
-  sustainMode,
-  releaseMs,
-  releaseCurve,
-  limiterRef,
-}: SamplerOptions): SamplerControls {
-  const samplerRef = useRef<ToneType.Sampler | null>(null);
-
-  const toneNames = useMemo(() => {
-    const map = new Map<string, string>();
-    notes.forEach((note) => map.set(note.name, note.toneName));
-    return map;
-  }, [notes]);
-
-  // Volume updates should not rebuild the sampler and cut off notes.
-  const volumeRef = useRef(volume);
+/** Downloads a voice's samples and plays them. */
+export function useSampler(
+  Tone: typeof ToneType | null,
+  soundType: SoundType,
+  notes: readonly Note[],
+  volume: number,
+) {
+  const [attempt, setAttempt] = useState(0);
+  // Results carry their request so an older one cannot replace the current bank.
+  const request = useMemo(
+    () => ({ soundType, notes, attempt }),
+    [soundType, notes, attempt],
+  );
+  const [result, setResult] = useState({ request, bank: EMPTY_BANK });
+  const bank = result.request === request ? result.bank : EMPTY_BANK;
+  const { sampler } = bank;
 
   useEffect(() => {
-    if (!Tone || !buffers) {
-      samplerRef.current?.dispose();
-      samplerRef.current = null;
-      return;
-    }
+    if (!Tone) return;
+    let isActive = true;
+    let newSampler: ToneType.Sampler | undefined;
+    let loadedCount = 0;
+    const directory = `/samples/${request.soundType.toLowerCase()}`;
 
-    samplerRef.current = createSampler(
-      Tone,
-      buffers,
-      notes,
-      volumeRef.current,
-      releaseMs,
-      releaseCurve,
-      limiterRef.current,
-    );
+    const report = (update: Partial<SampleBank>) => {
+      if (!isActive) return;
+      setResult({ request, bank: { ...EMPTY_BANK, loadedCount, ...update } });
+    };
+
+    const loadSample = async ({ name }: Note) => {
+      const buffer = await Tone.ToneAudioBuffer.load(
+        `${directory}/${name}.mp3`,
+      );
+      loadedCount += 1;
+      report({});
+      return [toToneName(name), buffer] as const;
+    };
+
+    Promise.all(request.notes.map(loadSample))
+      .then((samples) => {
+        if (!isActive) return;
+        newSampler = new Tone.Sampler({
+          urls: Object.fromEntries(samples),
+          ...ENVELOPES[request.soundType],
+        });
+        report({ sampler: newSampler });
+      })
+      .catch(() => {
+        report({ hasFailed: true });
+        // Samples that still arrive must not hide the failure.
+        isActive = false;
+      });
 
     return () => {
-      samplerRef.current?.dispose();
-      samplerRef.current = null;
+      isActive = false;
+      newSampler?.dispose();
     };
-  }, [Tone, buffers, notes, releaseMs, releaseCurve, limiterRef]);
+  }, [Tone, request]);
 
+  // Changing the volume must not rebuild the sampler and cut off notes.
   useEffect(() => {
-    volumeRef.current = volume;
-    if (samplerRef.current && Tone) {
-      samplerRef.current.volume.value = Tone.gainToDb(volume) - HEADROOM_DB;
-    }
-  }, [volume, Tone]);
+    if (Tone && sampler) setVolume(Tone, sampler, volume);
+  }, [Tone, sampler, volume]);
 
   const playNote = useCallback(
     (noteName: string, velocity = 1) => {
-      blurFocusedControl();
-      if (!Tone || !buffers?.loaded || !samplerRef.current) return;
-
-      const toneNote = toneNames.get(noteName);
-      if (!toneNote) return;
-
+      if (!Tone || !sampler) return;
       if (Tone.getContext().state !== "running") {
-        Tone.start();
+        // The note still sounds if the browser allows audio later.
+        Tone.start().catch(() => {});
       }
 
-      const sampler = samplerRef.current;
-
       // Retrigger from silence instead of layering the same note.
+      const toneName = toToneName(noteName);
       const now = Tone.now();
-      sampler.triggerRelease(toneNote, now);
-      sampler.triggerAttack(toneNote, now, velocity);
+      sampler.triggerRelease(toneName, now);
+      sampler.triggerAttack(toneName, now, velocity);
     },
-    [Tone, buffers, toneNames],
+    [Tone, sampler],
   );
 
   const releaseNotes = useCallback(
     (noteNames: readonly string[]) => {
-      const sampler = samplerRef.current;
       if (!Tone || !sampler) return;
-
-      const now = Tone.now();
-      noteNames.forEach((noteName) => {
-        const toneNote = toneNames.get(noteName);
-        if (toneNote) sampler.triggerRelease(toneNote, now);
-      });
+      sampler.triggerRelease(noteNames.map(toToneName), Tone.now());
     },
-    [Tone, toneNames],
-  );
-
-  const stopNote = useCallback(
-    (noteName: string) => {
-      if (sustainMode || !Tone || !samplerRef.current) return;
-
-      const toneNote = toneNames.get(noteName);
-      if (toneNote) samplerRef.current.triggerRelease(toneNote, Tone.now());
-    },
-    [sustainMode, Tone, toneNames],
+    [Tone, sampler],
   );
 
   const stopAllNotes = useCallback(() => {
-    if (samplerRef.current && Tone) {
-      samplerRef.current.releaseAll(Tone.now());
-    }
-  }, [Tone]);
+    if (Tone && sampler) sampler.releaseAll(Tone.now());
+  }, [Tone, sampler]);
 
-  return { samplerRef, playNote, stopNote, releaseNotes, stopAllNotes };
+  const retry = useCallback(() => setAttempt((previous) => previous + 1), []);
+
+  return {
+    sampler,
+    progress: bank.loadedCount / notes.length,
+    hasFailed: bank.hasFailed,
+    retry,
+    playNote,
+    releaseNotes,
+    stopAllNotes,
+  };
 }

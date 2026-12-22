@@ -26,31 +26,9 @@ describe("applyStoredTheme", () => {
 
   it("applies a stored background before paint", () => {
     storedBackground("#ffffff");
-    applyStoredTheme(SETTINGS_STORAGE_KEY);
+    applyStoredTheme(SETTINGS_STORAGE_KEY, getContrastColor);
 
-    expect(tokens().background).toBe("#ffffff");
-  });
-
-  it("agrees with getContrastColor, which it duplicates by necessity", () => {
-    const samples = [
-      "#0f172a",
-      "#ffffff",
-      "#000000",
-      "#777777",
-      "#7f7f7f",
-      "#ff0000",
-      "#00ff00",
-      "#0000ff",
-      "#123456",
-      "#fedcba",
-    ];
-
-    for (const bgColor of samples) {
-      storedBackground(bgColor);
-      applyStoredTheme(SETTINGS_STORAGE_KEY);
-
-      expect(tokens().foreground, bgColor).toBe(getContrastColor(bgColor));
-    }
+    expect(tokens()).toEqual({ background: "#ffffff", foreground: "#000000" });
   });
 
   it("leaves the CSS defaults alone when nothing is stored or it is unusable", () => {
@@ -58,7 +36,7 @@ describe("applyStoredTheme", () => {
       window.localStorage.clear();
       if (stored !== null) storedBackground(stored);
 
-      applyStoredTheme(SETTINGS_STORAGE_KEY);
+      applyStoredTheme(SETTINGS_STORAGE_KEY, getContrastColor);
       expect(tokens().background, String(stored)).toBe("");
     }
   });
@@ -66,7 +44,9 @@ describe("applyStoredTheme", () => {
   it("survives malformed JSON", () => {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, "{not json");
 
-    expect(() => applyStoredTheme(SETTINGS_STORAGE_KEY)).not.toThrow();
+    expect(() =>
+      applyStoredTheme(SETTINGS_STORAGE_KEY, getContrastColor),
+    ).not.toThrow();
     expect(tokens().background).toBe("");
   });
 
@@ -78,7 +58,6 @@ describe("applyStoredTheme", () => {
     storedBackground("#ffffff");
     new Function(THEME_SCRIPT)();
 
-    expect(tokens().background).toBe("#ffffff");
-    expect(tokens().foreground).toBe(getContrastColor("#ffffff"));
+    expect(tokens()).toEqual({ background: "#ffffff", foreground: "#000000" });
   });
 });

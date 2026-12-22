@@ -7,7 +7,6 @@ export function Field({
   action,
   hint,
   children,
-  className = "",
 }: {
   label: string;
   htmlFor?: string;
@@ -15,11 +14,10 @@ export function Field({
   action?: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
-  className?: string;
 }) {
   const Label = htmlFor ? "label" : "span";
   return (
-    <div className={`flex min-w-0 flex-col gap-2 ${className}`}>
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex h-5 items-center justify-between gap-2">
         <Label
           htmlFor={htmlFor}
@@ -29,7 +27,11 @@ export function Field({
         </Label>
         <div className="flex items-center gap-1.5">
           {action}
-          {value !== undefined && <ValueBadge>{value}</ValueBadge>}
+          {value !== undefined && (
+            <span className="rounded-md bg-ui-surface px-1.5 py-px font-mono text-[11px] tabular-nums">
+              {value}
+            </span>
+          )}
         </div>
       </div>
       {children}
@@ -40,62 +42,47 @@ export function Field({
   );
 }
 
-export function ValueBadge({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded-md bg-ui-surface px-1.5 py-px font-mono text-[11px] tabular-nums">
-      {children}
-    </span>
-  );
-}
-
 export function Slider({
   value,
   min,
   max,
-  className = "",
-  style,
+  onChange,
   ...props
-}: Omit<ComponentProps<"input">, "type" | "value" | "min" | "max"> & {
+}: Omit<ComponentProps<"input">, "type" | "onChange"> & {
   value: number;
   min: number;
   max: number;
+  onChange: (value: number) => void;
 }) {
-  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  const fill = ((value - min) / (max - min)) * 100;
   return (
     <input
       type="range"
       value={value}
       min={min}
       max={max}
-      className={className}
-      style={{ "--fill": `${fill}%`, ...style } as CSSProperties}
+      onChange={(e) => onChange(e.target.valueAsNumber)}
+      style={{ "--fill": `${fill}%` } as CSSProperties}
       {...props}
     />
   );
 }
 
-export interface SegmentOption<T extends string> {
-  value: T;
-  label: ReactNode;
-  title?: string;
-}
-
-export function Segmented<T extends string>({
+/** A row of options where one is selected. Values compare by identity. */
+export function Segmented<T>({
   label,
   options,
   value,
   onChange,
   disabled = false,
   size = "md",
-  className = "",
 }: {
   label: string;
-  options: readonly SegmentOption<T>[];
-  value: T;
+  options: readonly { value: T; label: ReactNode; title: string }[];
+  value: T | undefined;
   onChange: (value: T) => void;
   disabled?: boolean;
   size?: "sm" | "md";
-  className?: string;
 }) {
   return (
     <div
@@ -103,18 +90,20 @@ export function Segmented<T extends string>({
       aria-label={label}
       className={`flex rounded-lg border border-ui-border bg-ui-surface p-0.5 ${
         disabled ? "opacity-50" : ""
-      } ${className}`}
+      }`}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const selected = option.value === value;
         return (
           <button
-            key={option.value}
+            key={index}
             type="button"
             disabled={disabled}
             title={option.title}
             aria-pressed={selected}
-            onClick={() => onChange(option.value)}
+            onClick={() => {
+              if (!selected) onChange(option.value);
+            }}
             className={`flex flex-1 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
               size === "sm"
                 ? "h-7 px-2 text-xs"
@@ -158,7 +147,7 @@ export function ToggleChip({
     >
       <span
         aria-hidden="true"
-        className={`flex size-3.5 items-center justify-center rounded-[4px] border transition-colors ${
+        className={`flex size-3.5 items-center justify-center rounded-sm border transition-colors ${
           pressed ? "border-accent-solid bg-accent-solid" : "border-ui-subtle"
         }`}
       >

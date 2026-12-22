@@ -2,17 +2,15 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Roboto_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { SiteFooter } from "@/components/SiteFooter";
-import { THEME_SCRIPT } from "@/lib/theme";
+import { DEFAULT_THEME_COLOR } from "@/lib/config";
 import {
-  canonicalUrl,
   SITE_DESCRIPTION,
   SITE_NAME,
-  SITE_OG_IMAGE_ALT,
   SITE_OPEN_GRAPH,
   SITE_TITLE,
   SITE_URL,
 } from "@/lib/site";
-import { DEFAULT_THEME_COLOR } from "@/lib/config";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({
@@ -55,24 +53,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
-  openGraph: {
-    ...SITE_OPEN_GRAPH,
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
-    url: canonicalUrl("/"),
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
-    creator: "@aidencarrera",
-    images: [
-      {
-        url: "/og-image.png",
-        alt: SITE_OG_IMAGE_ALT,
-      },
-    ],
-  },
+  // Next.js fills in each page's social title, description, and image.
+  openGraph: { ...SITE_OPEN_GRAPH, url: "/" },
+  twitter: { card: "summary_large_image", creator: "@aidencarrera" },
   robots: {
     index: true,
     follow: true,
@@ -138,11 +121,7 @@ const JSON_LD = {
 // Escaping "<" keeps the serialised payload from closing the script element early.
 const SERIALIZED_JSON_LD = JSON.stringify(JSON_LD).replace(/</g, "\\u003c");
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The pre-paint theme script mutates this element before hydration.
     // The font variables belong here because --font-sans and --font-mono are

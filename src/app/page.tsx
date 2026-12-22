@@ -1,5 +1,11 @@
+import { OrientationGate } from "@/components/OrientationGate";
 import { Piano } from "@/components/Piano/Piano";
 
 export default function HomePage() {
-  return <Piano />;
+  return (
+    <>
+      <OrientationGate />
+      <Piano />
+    </>
+  );
 }

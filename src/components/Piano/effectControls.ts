@@ -1,18 +1,11 @@
-import type {
-  EffectMode,
-  EffectParamField,
-  EffectParamsByType,
-  EffectType,
-} from "@/lib/effects";
+import type { EffectMode, EffectParamField, EffectType } from "@/lib/effects";
 
-export interface EffectModeOption<T extends EffectType> {
-  value: EffectMode<T>;
+interface ModeOption {
+  value: string;
   label: string;
 }
 
-export const EFFECT_MODES: {
-  [T in EffectType]: readonly EffectModeOption<T>[];
-} = {
+export const EFFECT_MODES: Record<EffectType, readonly ModeOption[]> = {
   Reverb: [
     { value: "Native", label: "Convolver" },
     { value: "Chamber", label: "Chamber" },
@@ -36,38 +29,47 @@ export const EFFECT_MODES: {
     { value: "AutoFilter", label: "AutoFilter" },
   ],
   Compressor: [],
+} satisfies {
+  [T in EffectType]: readonly (ModeOption & { value: EffectMode<T> })[];
 };
 
-export interface ParamSliderSpec<T extends EffectType> {
-  field: EffectParamField<T>;
+export interface ParamSliderSpec {
+  field: string;
   label: string;
   min: number;
   max: number;
   step: number;
   format: (value: number) => string;
-  appliesTo?: readonly EffectMode<T>[];
+  /** The modes that use this parameter. Omit it when they all do. */
+  modes?: readonly string[];
 }
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 const milliseconds = (value: number) => `${Math.round(value * 1000)}ms`;
-const seconds = (value: number) => `${value.toFixed(1)}s`;
-const hertz = (value: number) => `${value}Hz`;
 
-export const MIX_SLIDER_RANGE = { min: 0, max: 1, step: 0.01 } as const;
-export const formatMix = percent;
+const MIX = {
+  field: "mix",
+  label: "Mix",
+  min: 0,
+  max: 1,
+  step: 0.01,
+  format: percent,
+} as const;
 
-export const EFFECT_PARAM_SLIDERS: {
-  [T in EffectType]: readonly ParamSliderSpec<T>[];
-} = {
+export const EFFECT_PARAM_SLIDERS: Record<
+  EffectType,
+  readonly ParamSliderSpec[]
+> = {
   Reverb: [
+    MIX,
     {
       field: "decay",
       label: "Decay",
       min: 0.5,
       max: 10,
       step: 0.1,
-      format: seconds,
-      appliesTo: ["Native"],
+      format: (value) => `${value.toFixed(1)}s`,
+      modes: ["Native"],
     },
     {
       field: "preDelay",
@@ -84,10 +86,11 @@ export const EFFECT_PARAM_SLIDERS: {
       max: 1,
       step: 0.01,
       format: percent,
-      appliesTo: ["Chamber"],
+      modes: ["Chamber"],
     },
   ],
   Delay: [
+    MIX,
     {
       field: "delayTime",
       label: "Time",
@@ -106,6 +109,7 @@ export const EFFECT_PARAM_SLIDERS: {
     },
   ],
   Modulation: [
+    MIX,
     {
       field: "frequency",
       label: "Rate",
@@ -121,10 +125,11 @@ export const EFFECT_PARAM_SLIDERS: {
       max: 1,
       step: 0.01,
       format: percent,
-      appliesTo: ["Chorus", "Vibrato"],
+      modes: ["Chorus", "Vibrato"],
     },
   ],
   Distortion: [
+    MIX,
     {
       field: "amount",
       label: "Amount",
@@ -135,6 +140,7 @@ export const EFFECT_PARAM_SLIDERS: {
     },
   ],
   Compressor: [
+    MIX,
     {
       field: "threshold",
       label: "Threshold",
@@ -153,13 +159,14 @@ export const EFFECT_PARAM_SLIDERS: {
     },
   ],
   Filter: [
+    MIX,
     {
       field: "baseFrequency",
       label: "Base Freq",
       min: 50,
       max: 2000,
       step: 10,
-      format: hertz,
+      format: (value) => `${value}Hz`,
     },
     {
       field: "octaves",
@@ -170,11 +177,9 @@ export const EFFECT_PARAM_SLIDERS: {
       format: (value) => `${value}`,
     },
   ],
+} satisfies {
+  [T in EffectType]: readonly (ParamSliderSpec & {
+    field: EffectParamField<T>;
+    modes?: readonly EffectMode<T>[];
+  })[];
 };
-
-export function readParam<T extends EffectType>(
-  params: EffectParamsByType[T],
-  field: EffectParamField<T>,
-): number {
-  return params[field] as number;
-}

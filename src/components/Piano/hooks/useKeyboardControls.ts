@@ -1,109 +1,64 @@
-"use client";
-
-import { useEffect, useMemo, useRef, useCallback } from "react";
-import type { Note, NoteHandlers } from "@/lib/note";
+import { useEffect, useEffectEvent, useRef } from "react";
+import type { Note } from "@/lib/note";
 import { isTextEntryTarget, blurFocusedControl } from "@/lib/keyboard";
 import { usePageInactive } from "./usePageInactive";
 
-export function useKeyboardControls(notes: Note[], handlers: NoteHandlers) {
-  const pressedKeys = useRef<Map<string, Note>>(new Map());
+/** Plays notes from the computer keyboard. */
+export function useKeyboardControls(
+  notes: readonly Note[],
+  pressNote: (noteName: string) => void,
+  releaseNote: (noteName: string) => void,
+) {
+  // Held note names by physical key. `code` stays the same when Shift changes
+  // the character between key down and key up, so releases are never missed.
+  const pressedKeys = useRef(new Map<string, string>());
 
-  const notesByShortcut = useMemo(() => {
-    const map = new Map<string, Note>();
-    notes.forEach((note) => {
-      note.shortcuts.forEach((shortcut) => map.set(shortcut, note));
-    });
-    return map;
-  }, [notes]);
+  const isHeld = (noteName: string) =>
+    [...pressedKeys.current.values()].includes(noteName);
 
-  // Keep listeners stable while callbacks change.
-  const latest = useRef({ notesByShortcut, ...handlers });
-  useEffect(() => {
-    latest.current = { notesByShortcut, ...handlers };
+  const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    const hasModifier = e.metaKey || e.altKey || e.ctrlKey;
+    if (hasModifier || isTextEntryTarget(e.target)) return;
+
+    const character = e.key.toLowerCase();
+    const note = notes.find(({ shortcuts }) => shortcuts.includes(character));
+    if (!note) return;
+
+    e.preventDefault();
+    if (e.repeat || pressedKeys.current.has(e.code)) return;
+
+    // Two keys can share a note, which then sounds until both are released.
+    if (!isHeld(note.name)) pressNote(note.name);
+    pressedKeys.current.set(e.code, note.name);
+    blurFocusedControl();
   });
 
-  const triggerNote = useCallback((shortcut: string, noteObj: Note) => {
-    if (pressedKeys.current.has(shortcut)) return;
+  const handleKeyUp = useEffectEvent((e: KeyboardEvent) => {
+    const noteName = pressedKeys.current.get(e.code);
+    if (!noteName) return;
 
-    blurFocusedControl();
-    const noteIsAlreadyPressed = Array.from(pressedKeys.current.values()).some(
-      (pressedNote) => pressedNote.name === noteObj.name,
-    );
-    pressedKeys.current.set(shortcut, noteObj);
+    pressedKeys.current.delete(e.code);
+    if (!isHeld(noteName)) releaseNote(noteName);
+  });
 
-    if (noteIsAlreadyPressed) return;
-
-    latest.current.playNote(noteObj.name);
-    latest.current.activateNote(noteObj.name);
-  }, []);
-
-  const stopShortcutIfPressed = useCallback((shortcut: string) => {
-    const noteObj = pressedKeys.current.get(shortcut);
-    if (!noteObj) return;
-
-    pressedKeys.current.delete(shortcut);
-    const noteIsStillPressed = Array.from(pressedKeys.current.values()).some(
-      (pressedNote) => pressedNote.name === noteObj.name,
-    );
-    if (noteIsStillPressed) return;
-
-    latest.current.stopNote(noteObj.name);
-    latest.current.deactivateNote(noteObj.name);
-  }, []);
-
-  const releasePressedKeys = useCallback(() => {
-    const pressedNotes = new Map(
-      Array.from(pressedKeys.current.values()).map((note) => [note.name, note]),
-    );
+  const releasePressedKeys = () => {
+    const noteNames = new Set(pressedKeys.current.values());
     pressedKeys.current.clear();
-    pressedNotes.forEach((note) => {
-      latest.current.stopNote(note.name);
-      latest.current.deactivateNote(note.name);
-    });
-  }, []);
+    noteNames.forEach((noteName) => releaseNote(noteName));
+  };
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.code === "Space" ||
-        e.metaKey ||
-        e.altKey ||
-        e.ctrlKey ||
-        isTextEntryTarget(e.target)
-      )
-        return;
-
-      const shortcut = e.key.toLowerCase();
-      const noteObj = latest.current.notesByShortcut.get(shortcut);
-      if (!noteObj) return;
-
-      e.preventDefault();
-
-      if (e.repeat) return;
-
-      triggerNote(shortcut, noteObj);
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === "Space") return;
-
-      stopShortcutIfPressed(e.key.toLowerCase());
-    };
-
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
-
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
-      releasePressedKeys();
     };
-  }, [triggerNote, stopShortcutIfPressed, releasePressedKeys]);
+  }, []);
 
   usePageInactive(releasePressedKeys);
 
-  // Release keys before replacing their shortcut map.
-  useEffect(() => {
-    return releasePressedKeys;
-  }, [notes, releasePressedKeys]);
+  // Release keys on unmount and when the octave range changes.
+  const handleNotesReplaced = useEffectEvent(releasePressedKeys);
+  useEffect(() => () => handleNotesReplaced(), [notes]);
 }

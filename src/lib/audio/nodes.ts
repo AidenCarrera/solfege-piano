@@ -3,114 +3,115 @@
  * which conflict with live controls and the app's CSP.
  */
 import type * as ToneType from "tone";
+import type {
+  CompressorParams,
+  DistortionParams,
+  ReverbParams,
+} from "@/lib/effects";
 
-const IMPULSE_DECAY_EXPONENT = 3.0;
+export interface EffectBuildContext {
+  Tone: typeof ToneType;
+  nativeContext: AudioContext;
+}
+
+const MAX_DELAY_S = 1;
+
+/** Mixes an effect with its dry signal. Subclasses wire the wet path. */
+abstract class WetDryEffect {
+  readonly input: ToneType.Gain;
+  readonly output: ToneType.Gain;
+  protected readonly wetGain: GainNode;
+  private readonly dryGain: GainNode;
+
+  constructor({ Tone, nativeContext }: EffectBuildContext) {
+    this.input = new Tone.Gain();
+    this.output = new Tone.Gain();
+    this.wetGain = nativeContext.createGain();
+    this.dryGain = nativeContext.createGain();
+    Tone.connect(this.input, this.dryGain);
+    Tone.connect(this.dryGain, this.output);
+  }
+
+  protected setMix(mix: number) {
+    this.wetGain.gain.value = mix;
+    this.dryGain.gain.value = 1 - mix;
+  }
+
+  dispose() {
+    this.input.dispose();
+    this.output.dispose();
+    this.wetGain.disconnect();
+    this.dryGain.disconnect();
+  }
+}
+
+const IMPULSE_DECAY_EXPONENT = 3;
 
 // Coalesce expensive impulse rebuilds while dragging the decay slider.
 const IMPULSE_REBUILD_DEBOUNCE_MS = 120;
 
-function createImpulseResponse(
-  context: AudioContext,
-  duration: number,
-  decay: number,
-) {
-  const sampleRate = context.sampleRate;
+function createImpulseResponse(context: AudioContext, duration: number) {
+  const { sampleRate } = context;
   const length = Math.max(1, Math.floor(sampleRate * duration));
   const impulse = context.createBuffer(2, length, sampleRate);
   const left = impulse.getChannelData(0);
   const right = impulse.getChannelData(1);
   for (let i = 0; i < length; i++) {
-    const fade = Math.pow(1 - i / length, decay);
+    const fade = Math.pow(1 - i / length, IMPULSE_DECAY_EXPONENT);
     left[i] = (Math.random() * 2 - 1) * fade;
     right[i] = (Math.random() * 2 - 1) * fade;
   }
   return impulse;
 }
 
-export class NativeReverb {
-  input: ToneType.Gain;
-  output: ToneType.Gain;
-  private delayNode: DelayNode;
-  private convolver: ConvolverNode;
-  private wetGain: GainNode;
-  private dryGain: GainNode;
-  private context: AudioContext;
-  private currentDecay: number;
-  private impulseTimer: ReturnType<typeof setTimeout> | null = null;
+export class NativeReverb extends WetDryEffect {
+  private readonly nativeContext: AudioContext;
+  private readonly preDelay: DelayNode;
+  private readonly convolver: ConvolverNode;
+  private decay: number;
+  private impulseTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(
-    context: AudioContext,
-    decay: number,
-    preDelay: number,
-    Tone: typeof ToneType,
-  ) {
-    this.context = context;
-    this.currentDecay = decay;
+  constructor(context: EffectBuildContext, params: ReverbParams) {
+    super(context);
+    const { Tone, nativeContext } = context;
+    this.nativeContext = nativeContext;
+    this.decay = params.decay;
 
-    this.input = new Tone.Gain();
-    this.output = new Tone.Gain();
+    this.preDelay = nativeContext.createDelay(MAX_DELAY_S);
+    this.convolver = nativeContext.createConvolver();
+    this.convolver.buffer = createImpulseResponse(nativeContext, params.decay);
 
-    this.delayNode = context.createDelay(1.0);
-    this.delayNode.delayTime.setValueAtTime(preDelay, context.currentTime);
-
-    this.convolver = context.createConvolver();
-    this.convolver.buffer = createImpulseResponse(
-      context,
-      decay,
-      IMPULSE_DECAY_EXPONENT,
-    );
-
-    this.wetGain = context.createGain();
-    this.dryGain = context.createGain();
-
-    Tone.connect(this.input, this.delayNode);
-    this.delayNode.connect(this.convolver);
-
-    Tone.connect(this.input, this.dryGain);
-
+    Tone.connect(this.input, this.preDelay);
+    this.preDelay.connect(this.convolver);
     this.convolver.connect(this.wetGain);
     Tone.connect(this.wetGain, this.output);
-    Tone.connect(this.dryGain, this.output);
+    this.update(params);
   }
 
-  set mix(value: number) {
-    this.wetGain.gain.value = value;
-    this.dryGain.gain.value = 1 - value;
-  }
+  update({ mix, preDelay, decay }: ReverbParams) {
+    this.setMix(mix);
+    this.preDelay.delayTime.value = preDelay;
+    if (decay === this.decay) return;
 
-  set decay(value: number) {
-    if (this.currentDecay !== value) {
-      this.currentDecay = value;
-      if (this.impulseTimer) clearTimeout(this.impulseTimer);
-      this.impulseTimer = setTimeout(() => {
-        this.convolver.buffer = createImpulseResponse(
-          this.context,
-          this.currentDecay,
-          IMPULSE_DECAY_EXPONENT,
-        );
-        this.impulseTimer = null;
-      }, IMPULSE_REBUILD_DEBOUNCE_MS);
-    }
-  }
-
-  set preDelay(value: number) {
-    this.delayNode.delayTime.setValueAtTime(value, this.context.currentTime);
+    this.decay = decay;
+    clearTimeout(this.impulseTimer);
+    this.impulseTimer = setTimeout(() => {
+      this.convolver.buffer = createImpulseResponse(this.nativeContext, decay);
+    }, IMPULSE_REBUILD_DEBOUNCE_MS);
   }
 
   dispose() {
-    if (this.impulseTimer) clearTimeout(this.impulseTimer);
-    this.input.dispose();
-    this.output.dispose();
-    this.delayNode.disconnect();
+    clearTimeout(this.impulseTimer);
+    super.dispose();
+    this.preDelay.disconnect();
     this.convolver.disconnect();
-    this.wetGain.disconnect();
-    this.dryGain.disconnect();
   }
 }
 
 const CRUSHER_CURVE_SIZE = 1024;
 
-function createCrusherCurve(bits: number) {
+function createCrusherCurve(amount: number) {
+  const bits = Math.max(1, Math.round((1 - amount) * 8));
   const steps = Math.pow(2, bits);
   const curve = new Float32Array(CRUSHER_CURVE_SIZE);
   for (let i = 0; i < CRUSHER_CURVE_SIZE; i++) {
@@ -120,145 +121,63 @@ function createCrusherCurve(bits: number) {
   return curve;
 }
 
-export class NativeBitCrusher {
-  input: ToneType.Gain;
-  output: ToneType.Gain;
-  private waveShaper: WaveShaperNode;
-  private wetGain: GainNode;
-  private dryGain: GainNode;
+export class NativeBitCrusher extends WetDryEffect {
+  private readonly waveShaper: WaveShaperNode;
 
-  constructor(context: AudioContext, bits: number, Tone: typeof ToneType) {
-    this.input = new Tone.Gain();
-    this.output = new Tone.Gain();
-
-    this.waveShaper = context.createWaveShaper();
-    this.waveShaper.curve = createCrusherCurve(bits);
-
-    this.wetGain = context.createGain();
-    this.dryGain = context.createGain();
+  constructor(context: EffectBuildContext, params: DistortionParams) {
+    super(context);
+    const { Tone, nativeContext } = context;
+    this.waveShaper = nativeContext.createWaveShaper();
 
     Tone.connect(this.input, this.waveShaper);
     this.waveShaper.connect(this.wetGain);
-    Tone.connect(this.input, this.dryGain);
-
     Tone.connect(this.wetGain, this.output);
-    Tone.connect(this.dryGain, this.output);
+    this.update(params);
   }
 
-  set bits(val: number) {
-    this.waveShaper.curve = createCrusherCurve(val);
-  }
-
-  set mix(value: number) {
-    this.wetGain.gain.value = value;
-    this.dryGain.gain.value = 1 - value;
+  update({ mix, amount }: DistortionParams) {
+    this.setMix(mix);
+    this.waveShaper.curve = createCrusherCurve(amount);
   }
 
   dispose() {
-    this.input.dispose();
-    this.output.dispose();
+    super.dispose();
     this.waveShaper.disconnect();
-    this.wetGain.disconnect();
-    this.dryGain.disconnect();
   }
 }
 
-// Maximally flat Butterworth response: -10·log₁₀(2).
-const BUTTERWORTH_Q = -3.0102999566398125;
+const COMPRESSOR_ATTACK_S = 0.003;
+const COMPRESSOR_RELEASE_S = 0.25;
 
-class NativeLowpassCombFilter {
-  input: GainNode;
-  output: GainNode;
-  private delayNode: DelayNode;
-  private filterNode: BiquadFilterNode;
-  private feedbackGain: GainNode;
+/** Tone's Compressor has no wet control, so this gives it a dry path. */
+export class ParallelCompressor extends WetDryEffect {
+  private readonly compressor: ToneType.Compressor;
 
-  constructor(
-    context: AudioContext,
-    delayTime: number,
-    resonance: number,
-    dampening: number,
-  ) {
-    this.input = context.createGain();
-    this.output = context.createGain();
+  constructor(context: EffectBuildContext, params: CompressorParams) {
+    super(context);
+    const { Tone } = context;
+    this.compressor = new Tone.Compressor({
+      threshold: params.threshold,
+      ratio: params.ratio,
+      attack: COMPRESSOR_ATTACK_S,
+      release: COMPRESSOR_RELEASE_S,
+    });
 
-    this.delayNode = context.createDelay(1.0);
-    this.delayNode.delayTime.setValueAtTime(delayTime, context.currentTime);
-
-    this.filterNode = context.createBiquadFilter();
-    this.filterNode.type = "lowpass";
-    this.filterNode.frequency.setValueAtTime(dampening, context.currentTime);
-    this.filterNode.Q.setValueAtTime(BUTTERWORTH_Q, context.currentTime);
-
-    this.feedbackGain = context.createGain();
-    this.feedbackGain.gain.setValueAtTime(resonance, context.currentTime);
-
-    this.input.connect(this.delayNode);
-    this.delayNode.connect(this.output);
-
-    this.delayNode.connect(this.filterNode);
-    this.filterNode.connect(this.feedbackGain);
-    this.feedbackGain.connect(this.delayNode);
+    Tone.connect(this.input, this.compressor);
+    Tone.connect(this.compressor, this.wetGain);
+    Tone.connect(this.wetGain, this.output);
+    this.update(params);
   }
 
-  set resonance(val: number) {
-    this.feedbackGain.gain.setValueAtTime(
-      val,
-      this.delayNode.context.currentTime,
-    );
-  }
-
-  set dampening(val: number) {
-    this.filterNode.frequency.setValueAtTime(
-      val,
-      this.delayNode.context.currentTime,
-    );
+  update({ mix, threshold, ratio }: CompressorParams) {
+    this.setMix(mix);
+    this.compressor.threshold.value = threshold;
+    this.compressor.ratio.value = ratio;
   }
 
   dispose() {
-    this.input.disconnect();
-    this.output.disconnect();
-    this.delayNode.disconnect();
-    this.filterNode.disconnect();
-    this.feedbackGain.disconnect();
-  }
-}
-
-class NativeAllpassFilter {
-  input: GainNode;
-  output: GainNode;
-  private delayNode: DelayNode;
-  private feedbackGain: GainNode;
-  private feedforwardGain: GainNode;
-
-  constructor(context: AudioContext, delayTime: number, g: number) {
-    this.input = context.createGain();
-    this.output = context.createGain();
-
-    this.delayNode = context.createDelay(1.0);
-    this.delayNode.delayTime.setValueAtTime(delayTime, context.currentTime);
-
-    this.feedbackGain = context.createGain();
-    this.feedbackGain.gain.setValueAtTime(g, context.currentTime);
-
-    this.feedforwardGain = context.createGain();
-    this.feedforwardGain.gain.setValueAtTime(-g, context.currentTime);
-
-    this.input.connect(this.delayNode);
-    this.input.connect(this.feedforwardGain);
-    this.feedforwardGain.connect(this.output);
-    this.delayNode.connect(this.output);
-
-    this.delayNode.connect(this.feedbackGain);
-    this.feedbackGain.connect(this.delayNode);
-  }
-
-  dispose() {
-    this.input.disconnect();
-    this.output.disconnect();
-    this.delayNode.disconnect();
-    this.feedbackGain.disconnect();
-    this.feedforwardGain.disconnect();
+    super.dispose();
+    this.compressor.dispose();
   }
 }
 
@@ -272,102 +191,95 @@ const FREEVERB_COMB_TUNINGS_IN_SAMPLES = [
 ];
 const FREEVERB_ALLPASS_FREQUENCIES = [225, 556, 441, 341];
 const FREEVERB_ALLPASS_GAIN = 0.5;
-
 const FREEVERB_DAMPENING_HZ = 3000;
 
-// Stay below unity so the feedback decays.
-function roomSizeToResonance(roomSize: number): number {
-  return roomSize * 0.28 + 0.7;
+// Maximally flat Butterworth response: -10·log₁₀(2).
+const BUTTERWORTH_Q = -3.0102999566398125;
+
+/** A delay whose output feeds back through a lowpass filter. */
+function createCombFilter(context: AudioContext, delayTime: number) {
+  const delay = context.createDelay(MAX_DELAY_S);
+  delay.delayTime.value = delayTime;
+
+  const lowpass = context.createBiquadFilter();
+  lowpass.type = "lowpass";
+  lowpass.frequency.value = FREEVERB_DAMPENING_HZ;
+  lowpass.Q.value = BUTTERWORTH_Q;
+
+  const feedback = context.createGain();
+
+  delay.connect(lowpass);
+  lowpass.connect(feedback);
+  feedback.connect(delay);
+  return { delay, lowpass, feedback };
 }
 
-export class NativeFreeverb {
-  input: ToneType.Gain;
-  output: ToneType.Gain;
-  private delayNode: DelayNode;
-  private combFilters: NativeLowpassCombFilter[];
-  private allpassFilters: NativeAllpassFilter[];
-  private wetGain: GainNode;
-  private dryGain: GainNode;
-  private context: AudioContext;
+function createAllpassFilter(context: AudioContext, delayTime: number) {
+  const input = context.createGain();
+  const output = context.createGain();
 
-  constructor(
-    context: AudioContext,
-    roomSize: number,
-    preDelay: number,
-    Tone: typeof ToneType,
-  ) {
-    this.context = context;
-    this.input = new Tone.Gain();
-    this.output = new Tone.Gain();
+  const delay = context.createDelay(MAX_DELAY_S);
+  delay.delayTime.value = delayTime;
 
-    this.delayNode = context.createDelay(1.0);
-    this.delayNode.delayTime.setValueAtTime(preDelay, context.currentTime);
+  const feedback = context.createGain();
+  feedback.gain.value = FREEVERB_ALLPASS_GAIN;
 
-    this.wetGain = context.createGain();
-    this.dryGain = context.createGain();
+  const feedforward = context.createGain();
+  feedforward.gain.value = -FREEVERB_ALLPASS_GAIN;
 
-    const resonance = roomSizeToResonance(roomSize);
+  input.connect(delay);
+  input.connect(feedforward);
+  feedforward.connect(output);
+  delay.connect(output);
+  delay.connect(feedback);
+  feedback.connect(delay);
+  return { input, output, delay, feedback, feedforward };
+}
 
-    this.combFilters = FREEVERB_COMB_TUNINGS_IN_SAMPLES.map((samples) => {
-      return new NativeLowpassCombFilter(
-        context,
-        samples / FREEVERB_REFERENCE_SAMPLE_RATE,
-        resonance,
-        FREEVERB_DAMPENING_HZ,
-      );
-    });
+export class NativeFreeverb extends WetDryEffect {
+  private readonly preDelay: DelayNode;
+  private readonly combs: ReturnType<typeof createCombFilter>[];
+  private readonly allpasses: ReturnType<typeof createAllpassFilter>[];
 
-    this.allpassFilters = FREEVERB_ALLPASS_FREQUENCIES.map((freq) => {
-      return new NativeAllpassFilter(context, 1 / freq, FREEVERB_ALLPASS_GAIN);
-    });
-
-    Tone.connect(this.input, this.dryGain);
-    Tone.connect(this.dryGain, this.output);
-    Tone.connect(this.input, this.delayNode);
-    this.delayNode.connect(this.wetGain);
-
-    this.combFilters.forEach((cf) => {
-      this.wetGain.connect(cf.input);
-    });
-
-    this.combFilters.forEach((cf) => {
-      cf.output.connect(this.allpassFilters[0]!.input);
-    });
-
-    for (let i = 0; i < this.allpassFilters.length - 1; i++) {
-      this.allpassFilters[i]!.output.connect(this.allpassFilters[i + 1]!.input);
-    }
-
-    const lastAllpass = this.allpassFilters[this.allpassFilters.length - 1]!;
-    Tone.connect(lastAllpass.output, this.output);
-  }
-
-  set mix(value: number) {
-    this.wetGain.gain.setValueAtTime(value, this.wetGain.context.currentTime);
-    this.dryGain.gain.setValueAtTime(
-      1 - value,
-      this.dryGain.context.currentTime,
+  constructor(context: EffectBuildContext, params: ReverbParams) {
+    super(context);
+    const { Tone, nativeContext } = context;
+    this.preDelay = nativeContext.createDelay(MAX_DELAY_S);
+    this.combs = FREEVERB_COMB_TUNINGS_IN_SAMPLES.map((samples) =>
+      createCombFilter(nativeContext, samples / FREEVERB_REFERENCE_SAMPLE_RATE),
     );
-  }
+    this.allpasses = FREEVERB_ALLPASS_FREQUENCIES.map((frequency) =>
+      createAllpassFilter(nativeContext, 1 / frequency),
+    );
 
-  set roomSize(value: number) {
-    const resonance = roomSizeToResonance(value);
-    this.combFilters.forEach((cf) => {
-      cf.resonance = resonance;
+    Tone.connect(this.input, this.preDelay);
+    this.preDelay.connect(this.wetGain);
+
+    // The combs run in parallel, then the allpass filters in series.
+    this.combs.forEach(({ delay }) => {
+      this.wetGain.connect(delay);
+      delay.connect(this.allpasses[0]!.input);
     });
+    this.allpasses.forEach(({ output }, index) => {
+      Tone.connect(output, this.allpasses[index + 1]?.input ?? this.output);
+    });
+    this.update(params);
   }
 
-  set preDelay(value: number) {
-    this.delayNode.delayTime.setValueAtTime(value, this.context.currentTime);
+  update({ mix, preDelay, roomSize }: ReverbParams) {
+    this.setMix(mix);
+    this.preDelay.delayTime.value = preDelay;
+    this.combs.forEach(({ feedback }) => {
+      // Stay below unity so the feedback decays.
+      feedback.gain.value = roomSize * 0.28 + 0.7;
+    });
   }
 
   dispose() {
-    this.input.dispose();
-    this.output.dispose();
-    this.delayNode.disconnect();
-    this.wetGain.disconnect();
-    this.dryGain.disconnect();
-    this.combFilters.forEach((cf) => cf.dispose());
-    this.allpassFilters.forEach((ap) => ap.dispose());
+    super.dispose();
+    this.preDelay.disconnect();
+    [...this.combs, ...this.allpasses].forEach((filter) => {
+      Object.values(filter).forEach((node) => node.disconnect());
+    });
   }
 }

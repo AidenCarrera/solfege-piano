@@ -1,6 +1,4 @@
-"use client";
-
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { motion, AnimatePresence, preloadFeatures } from "motion/react";
 import {
   ChevronsUpDown,
@@ -11,41 +9,32 @@ import {
   Waves,
 } from "lucide-react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import type { EffectNode } from "@/lib/effects";
 import { SHORT_SCREEN_QUERY } from "@/lib/config";
-import { SettingsTab, type SettingsTabProps } from "./SettingsTab";
 import { EffectsTab } from "./EffectsTab";
-import { EarTrainingTab, type EarTrainingTabProps } from "./EarTrainingTab";
+import { updateSettings, useSettings } from "./hooks/useSettings";
 
-type Tab = "settings" | "effects" | "practice";
-
-const TABS: readonly {
-  id: Tab;
-  label: string;
-  short: string;
-  Icon: typeof Ear;
-}[] = [
+const TABS = [
   { id: "settings", label: "Settings", short: "Settings", Icon: Settings2 },
   { id: "effects", label: "Effects Chain", short: "Effects", Icon: Waves },
   { id: "practice", label: "Ear Training", short: "Training", Icon: Ear },
-];
+] as const;
 
-export interface ControlPanelProps {
-  settingsTab: SettingsTabProps;
-  earTrainingTab: EarTrainingTabProps;
-  effectChain: EffectNode[];
-  setEffectChain: React.Dispatch<React.SetStateAction<EffectNode[]>>;
-  onResetSettings: () => void;
+interface ControlPanelProps {
+  settingsTab: ReactNode;
+  earTrainingTab: ReactNode;
+  isPracticing: boolean;
+  onReset: () => void;
 }
 
-function ControlPanelComponent({
+export function ControlPanel({
   settingsTab,
   earTrainingTab,
-  effectChain,
-  setEffectChain,
-  onResetSettings,
+  isPracticing,
+  onReset,
 }: ControlPanelProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("settings");
+  const { effectChain } = useSettings();
+  const [activeTab, setActiveTab] =
+    useState<(typeof TABS)[number]["id"]>("settings");
   // Follow the viewport until the user explicitly toggles the panel.
   const [collapseOverride, setCollapseOverride] = useState<boolean | null>(
     null,
@@ -60,7 +49,7 @@ function ControlPanelComponent({
   }, []);
 
   return (
-    <div className="glass-panel w-full max-w-5xl shrink-0 overflow-hidden rounded-2xl text-ui-fg">
+    <div className="control-panel w-full max-w-5xl shrink-0 overflow-hidden rounded-2xl text-ui-fg">
       <div className="flex items-center gap-1 border-b border-ui-border px-1.5">
         <div role="tablist" aria-label="Control panel" className="flex">
           {TABS.map(({ id, label, short, Icon }) => {
@@ -84,13 +73,12 @@ function ControlPanelComponent({
                 <Icon size={15} aria-hidden="true" />
                 <span className="sm:hidden">{short}</span>
                 <span className="max-sm:hidden">{label}</span>
-                {id === "practice" &&
-                  earTrainingTab.practice.phase !== "idle" && (
-                    <span
-                      className="size-1.5 rounded-full bg-green-500"
-                      aria-label="(running)"
-                    />
-                  )}
+                {id === "practice" && isPracticing && (
+                  <span
+                    className="size-1.5 rounded-full bg-green-500"
+                    aria-label="(running)"
+                  />
+                )}
                 {selected && !isCollapsed && (
                   <motion.span
                     layoutId="control-panel-tab"
@@ -107,7 +95,7 @@ function ControlPanelComponent({
           {activeTab === "settings" && !isCollapsed && (
             <button
               type="button"
-              onClick={onResetSettings}
+              onClick={onReset}
               className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-ui-muted transition-colors hover:bg-ui-surface-hover hover:text-ui-fg"
               title="Restore default settings. Your effects chain is kept."
               aria-label="Reset settings"
@@ -122,7 +110,7 @@ function ControlPanelComponent({
             effectChain.length > 0 && (
               <button
                 type="button"
-                onClick={() => setEffectChain([])}
+                onClick={() => updateSettings({ effectChain: [] })}
                 className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-danger transition-colors hover:bg-red-500/10"
                 title="Remove all effects from the chain"
                 aria-label="Clear all effects"
@@ -164,26 +152,23 @@ function ControlPanelComponent({
             transition={{ type: "spring", stiffness: 350, damping: 35 }}
             style={{ overflow: "hidden" }}
           >
-            <AnimatePresence mode="wait">
-              {activeTab === "settings" && <SettingsTab {...settingsTab} />}
-
+            {/* The key replays the CSS entrance whenever the tab changes. */}
+            <div
+              key={activeTab}
+              className="transition duration-180 starting:translate-y-2 starting:opacity-0"
+            >
+              {activeTab === "settings" && settingsTab}
               {activeTab === "effects" && (
                 <EffectsTab
                   effectChain={effectChain}
-                  setEffectChain={setEffectChain}
-                  borderColor="var(--ui-border)"
+                  onChange={(next) => updateSettings({ effectChain: next })}
                 />
               )}
-
-              {activeTab === "practice" && (
-                <EarTrainingTab {...earTrainingTab} />
-              )}
-            </AnimatePresence>
+              {activeTab === "practice" && earTrainingTab}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
 }
-
-export const ControlPanel = React.memo(ControlPanelComponent);

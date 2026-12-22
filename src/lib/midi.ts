@@ -1,4 +1,4 @@
-export type MidiEvent =
+type MidiEvent =
   | { type: "noteon"; note: number; velocity: number }
   | { type: "noteoff"; note: number }
   | { type: "sustain"; on: boolean };

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { motion } from "motion/react";
 import {
   Eye,
   Flame,
@@ -10,25 +9,10 @@ import {
   Target,
   Trophy,
 } from "lucide-react";
-import type { SoundType } from "@/lib/config";
-import { isRoundOpen, type EarTrainingState } from "@/lib/earTraining";
+import { isRoundOpen } from "@/lib/earTraining";
 import { ToggleChip } from "@/components/ui/controls";
-
-export interface EarTrainingTabProps {
-  practice: EarTrainingState;
-  ready: boolean;
-  keyLabel: string;
-  rangeLabel: string;
-  candidateCount: number;
-  soundType: SoundType;
-  playReference: boolean;
-  setPlayReference: (value: boolean) => void;
-  onStart: () => void;
-  onStop: () => void;
-  onReplay: () => void;
-  onReveal: () => void;
-  onNext: () => void;
-}
+import type { EarTraining } from "./hooks/useEarTraining";
+import { useSettings } from "./hooks/useSettings";
 
 function ActionButton({
   onClick,
@@ -84,68 +68,58 @@ function Stat({
   );
 }
 
+interface EarTrainingTabProps {
+  practice: EarTraining;
+  isReady: boolean;
+  keyLabel: string;
+}
+
 export function EarTrainingTab({
   practice,
-  ready,
+  isReady,
   keyLabel,
-  rangeLabel,
-  candidateCount,
-  soundType,
-  playReference,
-  setPlayReference,
-  onStart,
-  onStop,
-  onReplay,
-  onReveal,
-  onNext,
 }: EarTrainingTabProps) {
-  const active = practice.phase !== "idle";
-  const open = isRoundOpen(practice);
-  const { stats } = practice;
+  const { startOctave, endOctave, soundType } = useSettings();
+  const { state, playReference } = practice;
+  const { stats } = state;
+  const isActive = state.phase !== "idle";
 
   return (
-    <motion.div
-      key="practice"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.18 }}
-      className="flex flex-col gap-4 p-4 sm:p-5"
-    >
+    <div className="flex flex-col gap-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
-        {active ? (
+        {isActive ? (
           <>
             <ActionButton
               primary
-              onClick={onNext}
-              disabled={!ready || candidateCount === 0}
+              onClick={practice.nextRound}
+              disabled={!isReady}
               icon={<SkipForward size={15} />}
             >
               Next note
             </ActionButton>
             <ActionButton
-              onClick={onReplay}
-              disabled={!ready || practice.target === null}
+              onClick={practice.replay}
+              disabled={!isReady || state.target === null}
               icon={<RotateCcw size={15} />}
             >
               Replay
             </ActionButton>
             <ActionButton
-              onClick={onReveal}
-              disabled={!open}
+              onClick={practice.reveal}
+              disabled={!isRoundOpen(state)}
               icon={<Eye size={15} />}
             >
               Reveal
             </ActionButton>
-            <ActionButton onClick={onStop} icon={<Square size={13} />}>
+            <ActionButton onClick={practice.stop} icon={<Square size={13} />}>
               Stop
             </ActionButton>
           </>
         ) : (
           <ActionButton
             primary
-            onClick={onStart}
-            disabled={!ready || candidateCount === 0}
+            onClick={practice.start}
+            disabled={!isReady}
             icon={<Play size={15} />}
           >
             Start ear training
@@ -155,7 +129,7 @@ export function EarTrainingTab({
         <div className="ml-auto">
           <ToggleChip
             pressed={playReference}
-            onChange={setPlayReference}
+            onChange={practice.setPlayReference}
             title="Hear the tonic before each mystery note"
           >
             Play Do first
@@ -163,7 +137,7 @@ export function EarTrainingTab({
         </div>
       </div>
 
-      {active && (
+      {isActive && (
         <div className="flex flex-wrap gap-2">
           <Stat
             icon={<Target size={14} />}
@@ -183,8 +157,9 @@ export function EarTrainingTab({
         <p>
           {playReference ? "You’ll hear Do, then" : "You’ll hear"} a note from{" "}
           <strong className="font-semibold text-ui-fg">{keyLabel}</strong>{" "}
-          between {rangeLabel} ({candidateCount} notes). Play it back in any
-          octave. A first-try answer counts toward your score.
+          between C{startOctave} and C{endOctave} ({practice.candidateCount}{" "}
+          notes). Play it back in any octave. A first-try answer counts toward
+          your score.
         </p>
         {/* Reserve the warning in both voices so switching doesn't refit the keyboard. */}
         <p
@@ -192,8 +167,8 @@ export function EarTrainingTab({
         >
           The Solfege voice sings each answer. Switch to Piano to test your ear.
         </p>
-        {!ready && <p>Samples are still loading…</p>}
+        {!isReady && <p>Samples are still loading…</p>}
       </div>
-    </motion.div>
+    </div>
   );
 }

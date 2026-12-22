@@ -4,17 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEffectNode, type EffectNode } from "@/lib/effects";
 import { EffectsTab } from "./EffectsTab";
 
-/** Mirrors how ControlPanel drives the tab, so edits round-trip through state. */
+/** Keeps the chain in state, as ControlPanel does. */
 function Rack({ initial = [] }: { initial?: EffectNode[] }) {
   const [effectChain, setEffectChain] = useState<EffectNode[]>(initial);
 
   return (
     <>
-      <EffectsTab
-        effectChain={effectChain}
-        setEffectChain={setEffectChain}
-        borderColor="#000"
-      />
+      <EffectsTab effectChain={effectChain} onChange={setEffectChain} />
       <output data-testid="chain">
         {effectChain.map((effect) => effect.type).join(",")}
       </output>
@@ -66,8 +62,6 @@ describe("EffectsTab", () => {
       clientX: 10,
       clientY: 10,
     });
-    // First move passes the activation threshold, second one picks the slot.
-    fireEvent.pointerMove(document, { clientX: 100, clientY: 100 });
     fireEvent.pointerMove(document, { clientX: 100, clientY: 100 });
     fireEvent.pointerUp(document, { clientX: 100, clientY: 100 });
 
