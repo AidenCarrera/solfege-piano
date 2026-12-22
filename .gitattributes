@@ -1,0 +1,2 @@
+# Use LF everywhere, including Windows checkouts. Git detects binary files.
+* text=auto eol=lf

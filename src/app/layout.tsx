@@ -145,10 +145,14 @@ export default function RootLayout({
 }>) {
   return (
     // The pre-paint theme script mutates this element before hydration.
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${inter.variable} ${robotoMono.variable} flex min-h-svh flex-col antialiased`}
-      >
+    // The font variables belong here because --font-sans and --font-mono are
+    // resolved on :root.
+    <html
+      lang="en"
+      className={`${inter.variable} ${robotoMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="flex min-h-svh flex-col antialiased">
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <script
           type="application/ld+json"
