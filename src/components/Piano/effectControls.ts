@@ -6,10 +6,7 @@ interface ModeOption {
 }
 
 export const EFFECT_MODES: Record<EffectType, readonly ModeOption[]> = {
-  Reverb: [
-    { value: "Native", label: "Convolver" },
-    { value: "Chamber", label: "Chamber" },
-  ],
+  Reverb: [],
   Delay: [
     { value: "Feedback", label: "Feedback" },
     { value: "PingPong", label: "Ping-Pong" },
@@ -69,7 +66,6 @@ export const EFFECT_PARAM_SLIDERS: Record<
       max: 10,
       step: 0.1,
       format: (value) => `${value.toFixed(1)}s`,
-      modes: ["Native"],
     },
     {
       field: "preDelay",
@@ -78,15 +74,6 @@ export const EFFECT_PARAM_SLIDERS: Record<
       max: 0.15,
       step: 0.005,
       format: milliseconds,
-    },
-    {
-      field: "roomSize",
-      label: "Room Size",
-      min: 0,
-      max: 1,
-      step: 0.01,
-      format: percent,
-      modes: ["Chamber"],
     },
   ],
   Delay: [
