@@ -4,10 +4,9 @@ interface BaseEffectParams {
 }
 
 export interface ReverbParams extends BaseEffectParams {
-  mode: "Native" | "Chamber";
+  mode: "Native";
   decay: number;
   preDelay: number;
-  roomSize: number;
 }
 
 export interface DelayParams extends BaseEffectParams {
@@ -99,7 +98,6 @@ export const EFFECT_PRESETS: { [T in EffectType]: EffectParamsByType[T] } = {
     mode: "Native",
     decay: 2.5,
     preDelay: 0.01,
-    roomSize: 0.5,
   },
 };
 

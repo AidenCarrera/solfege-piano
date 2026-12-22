@@ -10,7 +10,6 @@ import type {
 } from "@/lib/effects";
 import {
   NativeBitCrusher,
-  NativeFreeverb,
   NativeReverb,
   ParallelCompressor,
   type EffectBuildContext,
@@ -48,7 +47,6 @@ function toneAdapter<T extends EffectType, N extends ToneType.ToneAudioNode>(
 
 const reverbBuilders: Record<EffectMode<"Reverb">, EffectBuilder<"Reverb">> = {
   Native: { create: (context, params) => new NativeReverb(context, params) },
-  Chamber: { create: (context, params) => new NativeFreeverb(context, params) },
 };
 
 function applyDelayParams(

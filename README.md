@@ -18,7 +18,7 @@ This tool is suitable for beginners and advanced learners practicing scales, int
 - **Live display**: names the note, interval, or chord you play, including inversions
 - **Ear training**: hear Do and a mystery note, play it back, and track your score and streak
 - **Dynamic Effects Rack**: add, toggle, and drag-to-reorder audio effects (Distortion, Filter, Compressor, Modulation, Delay, Reverb)
-- **Adjustable parameters** for each effect, plus selectable modes (Overdrive/BitCrusher/Wavefolder, AutoWah/AutoFilter, Chorus/Vibrato/Phaser, Feedback/Ping-Pong, Convolver/Chamber)
+- **Adjustable parameters** for each effect, plus selectable modes (Overdrive/BitCrusher/Wavefolder, AutoWah/AutoFilter, Chorus/Vibrato/Phaser, Feedback/Ping-Pong)
 - **Toggle key labels** on/off (solfege, note names, and keyboard shortcuts)
 - **Dynamically scale** the piano (zoom in/out)
 - **Background presets** plus a custom color picker, with light and dark themes
