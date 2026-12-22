@@ -131,35 +131,29 @@ export function EffectsTab({
   const rackRef = useRef<HTMLDivElement>(null);
   const isDraggingNew = useRef(false);
 
-  const removeEffect = useCallback(
-    (id: string) => {
-      setEffectChain((prev) => prev.filter((e) => e.id !== id));
-    },
-    [setEffectChain],
-  );
+  const removeEffect = (id: string) => {
+    setEffectChain((prev) => prev.filter((e) => e.id !== id));
+  };
 
-  const toggleEnabled = useCallback(
-    (id: string) => {
-      setEffectChain((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)),
-      );
-    },
-    [setEffectChain],
-  );
+  const toggleEnabled = (id: string) => {
+    setEffectChain((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)),
+    );
+  };
 
-  const updateEffect = useCallback(
-    <T extends EffectType>(id: string, params: EffectParamsUpdate<T>) => {
-      setEffectChain((prev) =>
-        prev.map((e) =>
-          e.id === id
-            ? // TypeScript loses the effect-to-params correlation in the union.
-              ({ ...e, params: { ...e.params, ...params } } as EffectNode)
-            : e,
-        ),
-      );
-    },
-    [setEffectChain],
-  );
+  const updateEffect = <T extends EffectType>(
+    id: string,
+    params: EffectParamsUpdate<T>,
+  ) => {
+    setEffectChain((prev) =>
+      prev.map((e) =>
+        e.id === id
+          ? // TypeScript loses the effect-to-params correlation in the union.
+            ({ ...e, params: { ...e.params, ...params } } as EffectNode)
+          : e,
+      ),
+    );
+  };
 
   const computeDropIndex = useCallback(
     (clientX: number): number => {
