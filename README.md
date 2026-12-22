@@ -64,14 +64,20 @@ pnpm dev
 # Open your browser at http://localhost:3000 to view the app
 ```
 
-Before submitting a change, run the automated checks:
+Before submitting a change, run the local checks and a production build:
 
 ```bash
-pnpm test
-pnpm typecheck
-pnpm lint
-pnpm format:check
+pnpm check
 pnpm build
+```
+
+`pnpm check` runs these in order and stops at the first failure:
+
+```bash
+pnpm format:check # Prettier; run pnpm format to fix
+pnpm lint         # Oxlint
+pnpm typecheck    # Generates Next.js route types, then runs tsc
+pnpm test         # Vitest
 ```
 
 ## Environment Configuration
